@@ -1,0 +1,6 @@
+config/
+logs/
+temp/
+*.log
+*.ppm
+*.zip

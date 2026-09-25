@@ -1,0 +1,12 @@
+# Screenshots are for the README only, not for the drop-in install zip.
+media/ export-ignore
+
+# Vendored binaries, fonts and assets must not be line-ending normalized.
+lib/akacross/mimgui/** -text
+resource/** -text
+
+*.dll binary
+*.dds binary
+*.ttf binary
+*.png binary
+*.wav binary
