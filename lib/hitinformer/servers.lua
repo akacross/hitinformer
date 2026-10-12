@@ -17,24 +17,27 @@
     file and no menu for it, so a player cannot take a server off it. Changing
     it is a code change and a release.
 
-    THE NAME IS EMPTY UNTIL THE CONNECTION COMPLETES
+    THE NAME COMES FROM akacross.rp
 
     sampGetCurrentServerName() answers "" until the gamestate is CONNECTED (3),
-    so a single read at load would decide "not listed" for the whole session
-    (akacross.rp.attach documents the same trap). tick() re-reads it once a
-    second, which also catches a reconnect to a different server. Until a name
-    has been read the server counts as restricted, so nothing about another
-    player can be shown before the answer is known.
+    so a single read at load would decide "not listed" for the whole session.
+    akacross.rp already re-reads it (rp.tick() in the main loop, once a second
+    until a profile is known) and keeps the last name it read, matched or not,
+    as rp.serverName(). tick() here only compares that name with the last one
+    it decided on. Until a name has been read the server counts as restricted,
+    so nothing about another player can be shown before the answer is known.
+
+    rp stops reading once it has recognised the server, so a reconnect from a
+    listed server to an unlisted one keeps the restriction until the script
+    reloads. That is the safe direction; the other one (unlisted -> listed) is
+    picked up, because rp keeps reading while the server is unknown.
 
     MATCHING is a case-insensitive plain substring, after the server's
     {RRGGBB} colour tags are stripped. Plain, not a pattern, because server
     names are full of the punctuation a pattern would choke on.
 ]]
 
-local M = { _VERSION = '0.2.0' }
-
-local CHECK_EVERY = 1.0   -- seconds between server-name reads
-local CONNECTED = 3
+local M = { _VERSION = '0.3.0' }  -- 0.3.0: the server name is akacross.rp's, not a read of its own
 
 --[[
     Unity Roleplay covers both "Unity Roleplay [ENG]" and the maintenance name
@@ -71,17 +74,16 @@ end
 -- ---------------------------------------------------------------------------
 local env = {
     list = function() return M.LIST end,
-    serverName = function() return sampGetCurrentServerName() end,
-    gamestate = function() return sampGetGamestate() end,
-    clock = os.clock,
+    serverName = function() return nil end,   -- setup{serverName = rpM.serverName}
     onChange = nil,
 }
 
-local state = {name = nil, matched = nil, decided = false, lastCheck = -math.huge}
+local state = {name = nil, matched = nil, decided = false}
 
---- setup{serverName =, gamestate =, clock =, onChange =, list =}
---- onChange(listed, entry, name) fires whenever the answer changes. `list`
---- exists for the host test; the game always uses M.LIST.
+--- setup{serverName =, onChange =, list =}
+--- serverName() is the last name akacross.rp read (rpM.serverName); nil until
+--- connected. onChange(listed, entry, name) fires whenever the answer changes.
+--- `list` exists for the host test; the game always uses M.LIST.
 function M.setup(opts)
     for k, v in pairs(opts or {}) do env[k] = v end
     return M
@@ -95,16 +97,10 @@ local function decide()
     if changed and env.onChange then pcall(env.onChange, matched ~= nil, matched, state.name) end
 end
 
---- Call from the main loop. Cheap when nothing is due.
+--- Call from the main loop, after rpM.tick(). A string compare when nothing changed.
 function M.tick()
-    local now = env.clock()
-    if now - state.lastCheck < CHECK_EVERY then return end
-    state.lastCheck = now
-
-    local okState, gs = pcall(env.gamestate)
-    if not okState or gs ~= CONNECTED then return end
     local okName, name = pcall(env.serverName)
-    if not okName or type(name) ~= 'string' then return end
+    if not okName then return end
     name = M.clean(name)
     if name == '' or name == state.name then return end
     state.name = name

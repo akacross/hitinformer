@@ -1,8 +1,13 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hitinformer")
 script_description("Damage numbers, hitmarkers, hit sounds, a hit feed and accuracy stats - kept off on roleplay servers.")
-script_version("2.0.0")
+script_version("2.0.1")
 script_authors("akacross")
-script_url("https://akacross.net/")
+script_url("https://gitlab.com/akacross/hitinformer")
+
+-- Profiler first (akacross.perf): it has to see every wait() and event handler
+-- this script registers. Inert until /perf turns it on for every mod at once.
+do local ok, perf = pcall(require, 'akacross.perf'); if ok then perf.setup{env = getfenv(1)} end end
 
 --[[
     hitinformer - what your shots did, for deathmatch.
@@ -54,9 +59,9 @@ script_url("https://akacross.net/")
 
     SHAPE
 
-    The plain entry shape of snipertoys and sensitivity (a REQUIRED list, no
-    self-heal downloader - this mod has no release repo yet), with the UI stack
-    of driving and wanted: akacross.window for the menu and the overlays,
+    The shared entry shape (DEPENDENCIES, then the bootstrap block every mod
+    carries: self-heal pinned to this release's tag and the release manifest),
+    with the UI stack of driving and wanted: akacross.window for the menu and the overlays,
     akacross.style for the look, akacross.cursor for the pointer, the shared
     Interface tab and font atlas, and akacross.draw for the native damage
     numbers and hitmarkers.
@@ -74,9 +79,10 @@ script_url("https://akacross.net/")
 local thisScriptRef = thisScript()
 local scriptName    = thisScriptRef.name
 local scriptVersion = tostring(thisScriptRef.version or '')
-if scriptVersion == '' then scriptVersion = '2.0.0' end
 local shortName     = "hinfo"
-local REPO_URL      = "https://gitlab.com/akacross/hitinformer"
+local MOD_ID        = 'hitinformer'
+local REPO_URL      = 'https://gitlab.com/akacross/hitinformer'
+local RELEASE_REF   = 'v' .. scriptVersion
 
 -- Exit gate. Set true in onScriptTerminate so the OnFrame and the native pass
 -- stop before the D3D teardown - docs/CRASH_ANALYSIS.md, the same family of
@@ -92,61 +98,196 @@ local terminating = false
     so a half-present UI stack would leave a mod that runs but cannot be
     reached. It names the missing file and stays down instead.
 ]]
-local REQUIRED = {
-    {'moonloader',             'lib/moonloader.lua'},
-    {'ffi',                    'ffi (LuaJIT)'},
-    {'samp.events',            'lib/samp/events.lua'},
-    {'game.weapons',           'lib/game/weapons.lua'},
-    {'akacross.config',        'lib/akacross/config.lua'},
-    {'akacross.chat',          'lib/akacross/chat.lua'},
-    {'akacross.mimgui',        'lib/akacross/mimgui/init.lua'},
-    {'akacross.scale',         'lib/akacross/scale.lua'},
-    {'akacross.window',        'lib/akacross/window.lua'},
-    {'akacross.cursor',        'lib/akacross/cursor.lua'},
-    {'akacross.notifications', 'lib/akacross/notifications.lua'},
-    {'akacross.style',         'lib/akacross/style.lua'},
-    {'akacross.ui',            'lib/akacross/ui.lua'},
-    {'akacross.interface',     'lib/akacross/interface.lua'},
-    {'akacross.imgui_funcs',   'lib/akacross/imgui_funcs.lua'},
-    {'akacross.font_atlas',    'lib/akacross/font_atlas.lua'},
-    {'akacross.draw',          'lib/akacross/draw.lua'},
-    {'hitinformer.combat',     'lib/hitinformer/combat.lua'},
-    {'hitinformer.effects',    'lib/hitinformer/effects.lua'},
-    {'hitinformer.record',     'lib/hitinformer/record.lua'},
-    {'hitinformer.servers',    'lib/hitinformer/servers.lua'},
-    {'hitinformer.settings',   'lib/hitinformer/settings.lua'},
+local DEPENDENCIES = {
+    {name = 'moonloader',             var = 'moonloader'},
+    {name = 'ffi',                    var = 'ffi'},
+    {name = 'samp.events',            var = 'sampev'},
+    {name = 'game.weapons',           var = 'weapons'},
+    {name = 'akacross.config',        var = 'configM'},
+    {name = 'akacross.chat',          var = 'chatM'},
+    {name = 'akacross.rp',            var = 'rpM'},        -- the server name (servers.lua reads it)
+    {name = 'akacross.log',           var = 'logM'},
+    {name = 'akacross.commands',      var = 'cmdM'},   -- chat commands, handed back on terminate
+    {name = 'akacross.mimgui',        var = 'imgui'},
+    {name = 'akacross.scale',         var = 'scaleM'},
+    {name = 'akacross.window',        var = 'windowM'},
+    {name = 'akacross.app',           var = 'appM'},
+    {name = 'akacross.updater',       var = 'updaterM'},   -- the release flow (UI-free)
+    {name = 'akacross.update_ui',     var = 'updateUiM'},   -- its banner, section and window
+    {name = 'akacross.hotkeys',       var = 'hotkeysM'},   -- the bind set (editor: akacross.keybinds)
+    {name = 'akacross.cursor',        var = 'cursorM'},
+    {name = 'akacross.notifications', var = 'notification'},
+    {name = 'akacross.style',         var = 'styleM'},
+    {name = 'akacross.ui',            var = 'uiM'},
+    {name = 'akacross.interface',     var = 'interfaceM'},
+    {name = 'akacross.imgui_funcs',   var = 'imgui_funcs'},
+    {name = 'akacross.font_atlas',    var = 'fontAtlasM'},
+    {name = 'akacross.draw',          var = 'drawM'},
+    {name = 'hitinformer.combat',     var = 'combatM'},
+    {name = 'hitinformer.effects',    var = 'effectsM'},
+    {name = 'hitinformer.record',     var = 'recordM'},
+    {name = 'hitinformer.servers',    var = 'serversM'},
+    {name = 'hitinformer.settings',   var = 'settingsM'},
 }
 
-local mods = {}
-for _, dep in ipairs(REQUIRED) do
-    local ok, mod = pcall(require, dep[1])
-    if not ok or (type(mod) ~= 'table' and type(mod) ~= 'function') then
-        print(("[%s] cannot start - %s is missing or broken: %s")
-            :format(shortName:upper(), dep[2], tostring(mod)))
-        return
+--[[
+    ASSETS (BOOT-5): what this release draws and plays with, under resource/.
+    Synced by hash at startup (deps.syncAssets), so a missing or republished
+    file is fetched - they used to arrive only with the zip. The two fonts are
+    the same bytes, under the same paths, as autobind's. Sounds and markers a
+    player adds are theirs and never listed.
+]]
+local ASSETS = {
+    {path = 'hitmarkers/cross.png', url = 'https://gitlab.com/akacross/hitinformer/-/raw/main/resource/hitmarkers/cross.png'},
+    {path = 'audio/hitsounds/thud.wav', url = 'https://gitlab.com/akacross/hitinformer/-/raw/main/resource/audio/hitsounds/thud.wav'},
+    {path = 'audio/hitsounds/tick.wav', url = 'https://gitlab.com/akacross/hitinformer/-/raw/main/resource/audio/hitsounds/tick.wav'},
+    {path = 'fonts/fa-solid-900.ttf', url = 'https://gitlab.com/akacross/autobind/-/raw/main/resource/fonts/fa-solid-900.ttf'},
+    {path = 'fonts/SamsungSans-Medium.ttf', url = 'https://gitlab.com/akacross/autobind/-/raw/main/resource/fonts/SamsungSans-Medium.ttf'},
+}
+
+-- Self-heal list: every file of the release closure that is ours to serve,
+-- fetched by deps when absent (lib/akacross/test/entry_check.lua checks it is
+-- complete). Third-party libraries are not ours to redistribute and stay out.
+-- Not DEPENDENCIES, whose order is the require sequence.
+local OWN_FILES = {
+    'akacross/carbJsonConfig.lua', 'akacross/chat.lua', 'akacross/config.lua',
+    'akacross/cursor.lua', 'akacross/draw.lua', 'akacross/font_atlas.lua', 'akacross/fonts.lua',
+    'akacross/imgui_funcs.lua', 'akacross/interface.lua', 'akacross/log.lua',
+    'akacross/notifications.lua', 'akacross/overlay_client.lua', 'akacross/render.lua',
+    'akacross/scale.lua', 'akacross/style.lua', 'akacross/ui.lua', 'akacross/window.lua',
+    'hitinformer/combat.lua', 'hitinformer/effects.lua', 'hitinformer/record.lua',
+    'hitinformer/servers.lua', 'hitinformer/settings.lua',
+    'akacross/deps.lua', 'akacross/hash.lua',
+    'akacross/app.lua',
+    'akacross/hotkeys.lua', 'akacross/keybinds.lua',
+    'akacross/update_ui.lua', 'akacross/updater.lua',
+    'akacross/claims.lua', 'akacross/rp.lua',
+    'akacross/commands.lua',
+    'akacross/perf.lua', 'akacross/perf_host.lua',   -- /perf, every mod at once
+}
+
+-- ---------------------------------------------------------------------------
+-- Bootstrap (BOOT-2/3): the same bytes in every mod - only the identity locals
+-- (MOD_ID, REPO_URL, RELEASE_REF), DEPENDENCIES and OWN_FILES above it differ.
+-- lib/akacross/test/entry_check.lua fails any entry whose copy has drifted.
+-- ---------------------------------------------------------------------------
+
+-- Pinned to THIS release's tag, never a branch. A repair restores the bytes the
+-- installed version shipped; fetching a missing file from main would install
+-- newer code nobody asked for, which is an update - and updates are offered,
+-- never pushed.
+local LIB_URL = REPO_URL .. '/-/raw/' .. RELEASE_REF .. '/lib/'
+
+-- Stage zero: fetch deps.lua itself when it is the file that is missing or too
+-- old to run deps.prepare. Natives only - it repairs the thing it would import.
+local function bootstrapDeps()
+    if type(lua_thread) ~= 'table' or type(downloadUrlToFile) ~= 'function' then
+        return false
     end
-    mods[dep[1]] = mod
+    local path = getWorkingDirectory() .. '\\lib\\akacross\\deps.lua'
+    local probe = io.open(path, 'rb')
+    local text = probe and probe:read('*a') or ''
+    if probe then probe:close() end
+    if text:find('function deps.prepare', 1, true) then return false end
+    if #text > 0 then
+        -- an old copy is replaced at most once per version: a tag still
+        -- serving it must not be refetched every launch
+        local markerDir = getWorkingDirectory() .. '\\config\\' .. MOD_ID
+        local mf = io.open(markerDir .. '\\.depsboot', 'rb')
+        local seen = mf and mf:read('*a')
+        if mf then mf:close() end
+        if seen == scriptVersion then return false end
+        createDirectory(markerDir)
+        mf = io.open(markerDir .. '\\.depsboot', 'wb')
+        if mf then mf:write(scriptVersion); mf:close() end
+    end
+
+    print('[' .. shortName:upper() .. '] lib/akacross/deps.lua is ' .. (#text > 0 and 'too old' or 'missing') .. ' - fetching it, then repairing the rest')
+    createDirectory(getWorkingDirectory() .. '\\lib')
+    createDirectory(getWorkingDirectory() .. '\\lib\\akacross')
+    local staging = path .. '.new'
+    os.remove(staging)
+    downloadUrlToFile(LIB_URL .. 'akacross/deps.lua', staging, function(_, status)
+        if status == 6 then
+            lua_thread.create(function()
+                wait(750)   -- status 6 fires before the handle closes
+                if not loadfile(staging) then os.remove(staging) return end
+                os.remove(path)
+                if not os.rename(staging, path) then
+                    -- Wine/Windows: rename fails while any handle is open
+                    local src = io.open(staging, 'rb')
+                    local dst = src and io.open(path, 'wb')
+                    if dst then dst:write(src:read('*a')); dst:close() end
+                    if src then src:close() end
+                    os.remove(staging)
+                end
+                thisScriptRef:reload()
+            end)
+        end
+    end)
+    return true
 end
 
-local sampev       = mods['samp.events']
-local configM      = mods['akacross.config']
-local chatM        = mods['akacross.chat']
-local imgui        = mods['akacross.mimgui']
-local scaleM       = mods['akacross.scale']
-local windowM      = mods['akacross.window']
-local cursorM      = mods['akacross.cursor']
-local notification = mods['akacross.notifications']
-local styleM       = mods['akacross.style']
-local uiM          = mods['akacross.ui']
-local interfaceM   = mods['akacross.interface']
-local imgui_funcs  = mods['akacross.imgui_funcs']
-local fontAtlasM   = mods['akacross.font_atlas']
-local drawM        = mods['akacross.draw']
-local combatM      = mods['hitinformer.combat']
-local effectsM     = mods['hitinformer.effects']
-local recordM      = mods['hitinformer.record']
-local serversM     = mods['hitinformer.servers']
-local settingsM    = mods['hitinformer.settings']
+if bootstrapDeps() then
+    function main() wait(-1) end
+    return
+end
+
+-- Everything after stage zero is deps.prepare: sync against this release's
+-- manifest (fetched once when absent), self-heal missing files, then load
+-- DEPENDENCIES in order. `repairing` means a download is under way and the
+-- script reloads when it lands, so this instance parks.
+local okDeps, deps = pcall(require, 'akacross.deps')
+if not (okDeps and type(deps) == 'table' and deps.prepare) then
+    print('[' .. shortName:upper() .. '] cannot start - lib/akacross/deps.lua is unavailable')
+    return
+end
+local modules, depReport, repairing = deps.prepare{
+    label        = shortName:upper(),
+    mod          = MOD_ID,
+    version      = scriptVersion,
+    manifestUrls = {   -- this version's manifest only; deps rejects any other version
+        LIB_URL .. MOD_ID .. '/manifest.lua',
+    },
+    files        = OWN_FILES,
+    baseUrl      = LIB_URL,
+    markerDir    = getWorkingDirectory() .. '\\config\\' .. MOD_ID,
+    reinstallUrl = REPO_URL .. '/-/releases',
+    reload       = function() thisScriptRef:reload() end,
+    dependencies = DEPENDENCIES,
+}
+if repairing then
+    function main() wait(-1) end
+    return
+end
+-- deps.load has already printed what is missing and installed a main() that
+-- repeats it in chat; a module cannot abort the chunk that required it.
+if not depReport.ok then return end
+
+local sampev       = modules.sampev
+local configM      = modules.configM
+local chatM        = modules.chatM
+local imgui        = modules.imgui
+local scaleM       = modules.scaleM
+local windowM      = modules.windowM
+local appM         = modules.appM
+local updaterM   = modules.updaterM
+local updateUiM  = modules.updateUiM
+local hotkeysM     = modules.hotkeysM
+local cursorM      = modules.cursorM
+local notification = modules.notification
+local styleM       = modules.styleM
+local uiM          = modules.uiM
+local interfaceM   = modules.interfaceM
+local imgui_funcs  = modules.imgui_funcs
+local fontAtlasM   = modules.fontAtlasM
+local drawM        = modules.drawM
+local combatM      = modules.combatM
+local effectsM     = modules.effectsM
+local recordM      = modules.recordM
+local serversM     = modules.serversM
+local rpM          = modules.rpM
+local settingsM    = modules.settingsM
 
 local new = imgui.new
 
@@ -155,7 +296,11 @@ local new = imgui.new
 -- ---------------------------------------------------------------------------
 local C = chatM.colors
 local CLR_GREEN, CLR_YELLOW, CLR_RED, CLR_BLUE = C.green, C.yellow, C.red, C.blue
-local say, log, L = chatM.helpers(scriptName, shortName) -- log/L: logs\akacross.log
+local say = chatM.helpers(scriptName, shortName)
+-- errors and warnings to moonloader.log, info and above to logs\akacross.log
+local logM = modules.logM
+local cmdM = modules.cmdM
+local log = logM.setup{name = scriptName}
 
 -- ---------------------------------------------------------------------------
 -- Paths
@@ -226,6 +371,10 @@ Overlays = {
     Rounding        = new.float[1](6.0),
     -- Who: name[id], and an attacker's distance. Never on a listed server.
     Names           = new.bool(true),
+    -- The two feeds redraw at the monitor's refresh rate instead of 30 Hz:
+    -- smoother fades, and a new hit shows up to a frame later rather than up
+    -- to 33 ms. Off by default. The statistics stay at 30: nothing on them moves.
+    MatchRefresh    = new.bool(false),
 }
 
 local screenX, screenY = getScreenResolution()
@@ -246,49 +395,67 @@ Windows = {
 }
 
 -- register() must see the defaults: cjc snapshots them for reset on first load
+-- The binds: the Menu key only, which the bind set adds (unbound). The set is
+-- made before the load, so it holds the shipped chords (akacross.hotkeys).
+local Keybinds = {}
+local bindSet = hotkeysM.set{binds = Keybinds, menu = Windows.states.Settings, log = log}
+
+-- register() must see the defaults: cjc snapshots them for reset on first load.
+-- The ranges are what the menu can set: a hand-edited or older file is clamped
+-- back inside them on load, a wrong type goes back to its default.
+-- The release (akacross.updater): the offer-only update flow every mod shares -
+-- the check, the offer, /hinfo update, the update window, the "updated from X"
+-- notice. Its state is config/hitinformer/update.json; the UI half is akacross.update_ui.
+-- The in-game changelog (META-4), newest first: /hinfo version and the
+-- "updated to" notice read it. Player-facing lines only.
+local CHANGELOG = {
+    ["2.0.1"] = {
+        "The shipped hitmarker, hit sounds and fonts are fetched again when missing or republished.",
+        "A missing or damaged file is repaired from this version's own copy, never a newer one.",
+        "Settings save after a change instead of every second.",
+        "The server is recognised the same way as by every akacross mod; names stay out of the feed on the listed roleplay servers.",
+        "A Menu key you can bind to open this window (unbound by default).",
+        "Updates are offered, never installed on their own: Interface tab > Updates shows what an update would download, and /hinfo update installs it. Checking at startup is off by default.",
+        "Menus and on-screen panels redraw only when something changes or you use them, which leaves more frames for the game; /perf shows what every akacross mod costs per frame.",
+        "A key you have just bound no longer fires on the same press that bound it.",
+        "Closing the game no longer releases graphics objects into a device that is shutting down (a crash on exit).",
+        "The hit feeds and statistics move and resize only while you edit the layout (Interface tab > Edit layout for this mod, Edit all mods for every mod at once, or /layout): drag to move, scroll over it to resize, Escape or Done to finish. Opening the settings window no longer makes it movable.",
+        "Hit feed > Match refresh rate (off by default): the feeds redraw at your monitor's refresh rate instead of 30 times a second - smoother fades, and a hit shows a little sooner.",
+        "While the settings window is open or you edit the layout, every overlay shows where it goes - switched off too, marked (off) - with sample lines in an empty feed.",
+        "/hinfo version shows this list.",
+    },
+}
+
+local release = updaterM.release{
+    changeLog = CHANGELOG,
+    label = 'Hitinformer', mod = MOD_ID, repo = REPO_URL, version = scriptVersion,
+    scriptPath = thisScriptRef.path, command = '/hinfo', log = log,
+    say = function(t) say(t) end,
+    toast = function(text, kind) notification.Notification(scriptName, text, kind or 'info', 8.0) end,
+    reload = function() thisScriptRef:reload() end,
+}
+
 local cfg = configM.open('hitinformer')
-    :register('settings', Settings)
-    :register('damage', Damage)
-    :register('sounds', Sounds)
-    :register('overlays', Overlays)
-    :register('windows', Windows)
+    :register('settings', Settings, {schema = {version = 1, ranges = {uiScale = {0.5, 2.0}}}})
+    :register('damage', Damage, {schema = {version = 1,
+        ranges = {FontSize = {8, 40}, MarkerSize = {8, 64}, Placement = {0, 1}, Motion = {0, 1}},
+        conform = function(t) if t.Font == '' then t.Font = 'Arial' end end}})
+    :register('sounds', Sounds, {schema = {version = 1, ranges = {DealtVolume = {0, 1}, TakenVolume = {0, 1}}}})
+    :register('overlays', Overlays, {schema = {version = 1,
+        ranges = {Lines = {1, recordM.MAX_FEED}, Duration = {1, 10}, Scale = {0.4, 3.0}, Rounding = {0, 12}}}})
+    :register('windows', Windows, {schema = {version = 1}})
+    :register('keybinds', Keybinds, {clear = hotkeysM.clearSaved, schema = {version = 1}})
+release:register(cfg)   -- config/hitinformer/update.json
 cfg:load()
-
-local function clampNumber(v, lo, hi, fallback)
-    if type(v) ~= 'number' or v ~= v then return fallback end
-    if v < lo then return lo end
-    if v > hi then return hi end
-    return v
-end
-
---- Hand-edited or older files: keep every value inside what the menu can set.
-local function sanitizeConfig()
-    Damage.FontSize[0]      = clampNumber(Damage.FontSize[0], 8, 40, 12)
-    Damage.MarkerSize[0]    = clampNumber(Damage.MarkerSize[0], 8, 64, 20)
-    Damage.Placement[0]     = clampNumber(Damage.Placement[0], 0, 1, 0)
-    Damage.Motion[0]        = clampNumber(Damage.Motion[0], 0, 1, 0)
-    Sounds.DealtVolume[0]   = clampNumber(Sounds.DealtVolume[0], 0, 1, 1)
-    Sounds.TakenVolume[0]   = clampNumber(Sounds.TakenVolume[0], 0, 1, 1)
-    Overlays.Lines[0]       = clampNumber(Overlays.Lines[0], 1, recordM.MAX_FEED, 4)
-    Overlays.Duration[0]    = clampNumber(Overlays.Duration[0], 1, 10, 3)
-    Overlays.Scale[0]       = clampNumber(Overlays.Scale[0], 0.4, 3.0, 1)
-    Overlays.Rounding[0]    = clampNumber(Overlays.Rounding[0], 0, 12, 6)
-    Settings.uiScale[0]     = clampNumber(Settings.uiScale[0], 0.5, 2.0, 1)
-    if type(Damage.Font) ~= 'string' or Damage.Font == '' then Damage.Font = 'Arial' end
-end
-sanitizeConfig()
+cfg:autosave{quiet = 2000}
+-- a file in which every bind is empty gets the shipped chords back
+bindSet:repair(cfg, 'keybinds')
 Windows.states.Settings[0] = false
 
--- Saved shortly after the last change rather than on every slider tick.
-local SAVE_DELAY = 1.0
-local cfgDirtyAt = nil
-
-local function saveConfig()
-    cfgDirtyAt = nil
-    cfg:save()
-end
-
-local function markDirty() cfgDirtyAt = os.clock() end
+-- Saved two quiet seconds after the last change (cfg:autosave); a change the
+-- script knows about makes the next poll look at once.
+local function saveConfig() cfg:save() end
+local function markDirty() cfg:touch() end
 
 -- ---------------------------------------------------------------------------
 -- Folders
@@ -357,14 +524,18 @@ end
 -- ---------------------------------------------------------------------------
 recordM.setup{dir = LOG_DIR}
 
+-- Server detection is akacross.rp's: rpM.tick() in main() reads the name.
+rpM.setup{script = scriptName, claims = false, log = log.scope('rp').line}
+
 serversM.setup{
+    serverName = rpM.serverName,
     onChange = function(listed, entry, name)
         if listed then
             -- lines already on screen may carry names from the last server
             recordM.clearFeeds()
-            log(("server %q matches %q - names and ids stay out of the feed"):format(name or '?', entry or '?'))
+            log.info(("server %q matches %q - names and ids stay out of the feed"):format(name or '?', entry or '?'))
         else
-            log(("server %q is not a listed roleplay server"):format(name or '?'))
+            log.info(("server %q is not a listed roleplay server"):format(name or '?'))
         end
     end,
 }
@@ -410,7 +581,6 @@ settingsM.setup{
 ]]
 local ACCENT     = {0xE8 / 255, 0x5D / 255, 0x4F / 255}   -- #E85D4F
 local ACCENT_DIM = {0x79 / 255, 0x30 / 255, 0x29 / 255}   -- #793029
-local TITLEBAR_FILL = imgui.ImVec4(0x1A / 255, 0x20 / 255, 0x29 / 255, 1.0)  -- #1A2029, the family's bar
 
 local UI_FONT_PX = 14.0
 
@@ -424,108 +594,33 @@ local function overlayFontPx()
     return math.max(8, UI_FONT_PX * scaleM.auto() * Overlays.Scale[0])
 end
 
-local fontPaths = {
-    WORK .. '\\resource\\fonts\\SamsungSans-Medium.ttf',
-    getFolderPath(0x14) .. '\\trebucbd.ttf', -- CSIDL_FONTS, autobind's fallback
-}
-local fontDefaultPath
-
-local fontData, bakeFonts = fontAtlasM.faceSet{
-    newFloat = new.float,
-    order = {'menu', 'overlay'},
-    sizes = {
-        menu = function() return scaleM.font(UI_FONT_PX) end,
-        overlay = overlayFontPx,
-    },
-    path = function() return fontDefaultPath end,
-    after = function(_, _, size)
-        if uiM.available then
-            imgui_funcs.loadFontIcons(true, size, uiM.minRange, uiM.maxRange, uiM.iconFont)
-        end
-    end,
-}
-
--- Moves on every atlas bake, so overlay line widths measured against the old
--- faces are measured again.
+-- Bumped on every atlas bake: the overlay's measured lines are cached against it.
 local atlasGeneration = 0
 
-local fontAtlas = fontAtlasM.new{
-    imgui = imgui,
-    scale = scaleM,
-    label = shortName:upper(),
-    build = bakeFonts,
+-- The UI half every mod shares (akacross.app); `menu` is Fonts[0].
+local app = appM.new{
+    imgui = imgui, scale = scaleM, style = styleM, window = windowM, cursor = cursorM,
+    notification = notification, fontAtlas = fontAtlasM, icons = uiM, imguiF = imgui_funcs,
+    name = scriptName, label = shortName:upper(), log = log,
+    alive = function() return not terminating end,
+    accent = ACCENT, accentDim = ACCENT_DIM, uiScale = Settings.uiScale,
+    screenRes = screenRes,
+    fonts = {faces = {
+        {name = 'menu', icons = true},
+        {name = 'overlay', size = overlayFontPx, icons = true},
+    }},
+    onInit = function() atlasGeneration = atlasGeneration + 1 end,
+    onScale = function() atlasGeneration = atlasGeneration + 1 end,
 }
-
-local windows   -- forward: commitUIScale resizes it
-
-local function rebuildFontAtlas()
-    local ok = fontAtlas:rebuild()
-    atlasGeneration = atlasGeneration + 1
-    return ok
-end
-
--- Set from the Interface tab; the atlas re-bake is D3D work and must run in
--- the OnFrame before-frame hook, never from a lua_thread.
-local uiScaleDirty = false
-local function commitUIScale()
-    scaleM.recompute(Settings.uiScale[0])
-    rebuildFontAtlas()
-    styleM.apply(ACCENT, ACCENT_DIM)
-    if windows then windows:buildSizes() end
-end
-
--- Tab labels carry icons, and whether icons exist is only settled here.
-local TABS
-
-imgui.OnInitialize(function()
-    imgui.GetIO().IniFilename = nil
-
-    -- Seed the scale, fold in the OS DPI, THEN record what the atlas bakes at;
-    -- the other order applies DPI twice (see wanted.lua).
-    scaleM.recompute(Settings.uiScale[0])
-    local okDpi, d = pcall(function() return imgui.GetDpiScale() end)
-    scaleM.setDpi(okDpi and d or 1.0)
-    fontAtlas:seed()
-    imgui.GetIO().FontGlobalScale = 1.0
-
-    fontDefaultPath = fontAtlasM.firstExisting(fontPaths)
-    if not fontDefaultPath then
-        L.warn("no usable font found; menus will draw with the default face")
-    end
-    -- A full rebuild, not an append: mimgui has already added its own font as
-    -- Fonts[0], and appending would leave every menu drawn in it.
-    rebuildFontAtlas()
-    if not uiM.available then
-        L.warn("icons unavailable - %s", uiM.unavailableReason() or 'unknown reason')
-    end
-
-    styleM.apply(ACCENT, ACCENT_DIM)
-end)
+local windows = app.windows
+local fontData = app.fonts
 
 -- ---------------------------------------------------------------------------
 -- Windows
 -- ---------------------------------------------------------------------------
-local mousePos = imgui.ImVec2(0, 0)
 local noBackground = imgui.ImVec4(0, 0, 0, 0)
 local overlayMinSize = imgui.ImVec2(0, 0)
 local overlayPadding = imgui.ImVec2(8, 6)
-
-windows = windowM.new{
-    screenRes = screenRes,
-    mousePos = mousePos,
-    -- The registry's own bar with the family's dark fill (see driving.lua).
-    onTitleBar = function(name, title)
-        local e = windows and windows:get(name)
-        if not e then return end
-        local h = e.titlebarHeight and e.titlebarHeight[0]
-        styleM.titleBar{
-            title = title,
-            color = TITLEBAR_FILL,
-            scaledHeight = (h and h > 0) and h or nil,
-            onClose = function() e.open[0] = false end,
-        }
-    end,
-}
 
 -- ---- the status card ------------------------------------------------------
 --[[
@@ -596,11 +691,11 @@ local bodySize = styleM.tabBodySize
 
 local INTERFACE_OPTS = {
     uiScale = Settings.uiScale,
-    onApply = function() markDirty(); uiScaleDirty = true end,
+    onApply = function() markDirty(); app:requestScale() end,
     overlays = {
         {label = 'Overlay text', id = 'hiOverlayScale', cdata = Overlays.Scale, min = 0.5, max = 2.5,
          tooltip = 'Size of the hit feed and statistics text, on top of the automatic resolution scaling.',
-         onCommit = function() markDirty(); uiScaleDirty = true end},
+         onCommit = function() markDirty(); app:requestScale() end},
     },
     factors = {
         {label = 'Menus', value = scaleM.get},
@@ -610,6 +705,8 @@ local INTERFACE_OPTS = {
         'Apply rebuilds the font atlas once at the selected size.',
         'Damage numbers use their own font, set on the Damage tab.',
     },
+    -- the Menu key's editor row, under the scale
+    extras = function() bindSet:render() end,
 }
 
 local function buildTabs()
@@ -622,6 +719,7 @@ local function buildTabs()
             INTERFACE_OPTS.uiScale = Settings.uiScale
             INTERFACE_OPTS.overlays[1].cdata = Overlays.Scale
             interfaceM.render(INTERFACE_OPTS)
+            updateUiM.section(release)
         end,
     }
     TABS[#TABS + 1] = settingsM.aboutTab()
@@ -633,17 +731,19 @@ end
     holding the old one keeps drawing detached from its own settings.
 ]]
 local function rebindWindowConfig()
+    -- The overlays keep their own always-true `open` (their switch is read
+    -- by key in conditions); only their positions are rebound.
     local map = {
         ['Hit Informer'] = {'Settings', Windows.states.Settings},
-        ['Damage dealt'] = {'Dealt', Overlays.Dealt},
-        ['Damage taken'] = {'Taken', Overlays.Taken},
-        ['Hit statistics'] = {'Stats', Overlays.Stats},
+        ['Damage dealt'] = {'Dealt'},
+        ['Damage taken'] = {'Taken'},
+        ['Hit statistics'] = {'Stats'},
     }
     for name, v in pairs(map) do
         local e = windows:get(name)
         if e then
             e.pos = Windows.positions[v[1]]
-            e.open = v[2]
+            if v[2] then e.open = v[2] end
         end
     end
 end
@@ -651,15 +751,14 @@ end
 local function resetToDefaults()
     local keptX, keptY = Windows.positions.Settings.x, Windows.positions.Settings.y
     cfg:reset()
-    sanitizeConfig()
+    bindSet:reset()   -- cjc cannot reset binds; the set restores its own
     interfaceM.resync(Settings.uiScale)
     rebindWindowConfig()
     Windows.positions.Settings.x, Windows.positions.Settings.y = keptX, keptY
     Windows.states.Settings[0] = true
     rescan()
     effectsM.fontChanged()
-    uiScaleDirty = true
-    windows:buildSizes()
+    app:requestScale()
     saveConfig()
     notification.Notification(scriptName, "Settings reset to defaults.", "warn", 6.0)
 end
@@ -677,7 +776,6 @@ windows:add('Hit Informer', {
     overlay = new.bool(false),
     role = windowM.ROLE_WINDOW,
     allowCursor = new.bool(true),
-    onClose = function() saveConfig() end,
     sizer = function(size)
         size.x = scaleM.i(SETTINGS_DESIGN.w)
         size.y = scaleM.i(SETTINGS_DESIGN.h)
@@ -686,6 +784,7 @@ windows:add('Hit Informer', {
     draw = function()
         if not TABS then buildTabs() end
         styleM.card(CARD)
+        updateUiM.banner(release)
         styleM.tabBodies('##hiTabs', '##hiBody', TABS, bodySize)
 
         -- Footer outside every child, so it cannot be scrolled away from.
@@ -713,11 +812,13 @@ windows:add('Hit Informer', {
 local FADE_TIME = 500   -- ms of fade at the end of a feed line's life
 
 --[[
-    THE TEMPLATES. While the settings window is open every enabled overlay is
-    drawn where it will be, with a caption and an outline so it reads as
-    something to drag: an empty feed fills with as many sample lines as the
-    Lines setting shows, formatted exactly as a real line would be on this
-    server (with or without who), and the statistics show their live numbers.
+    THE TEMPLATES. While the settings window is open or the layout is edited
+    every overlay is drawn where it will be - switched off too, and with the
+    mod switched off - with a caption and an outline: an empty feed fills with
+    as many sample lines as the Lines setting shows, formatted exactly as a
+    real line would be on this server (with or without who), and the
+    statistics show their live numbers. The caption says "(off)" for one that
+    will not show in play, and "drag to move" only while it can be dragged.
     The damage numbers and hitmarker have their own template, at the aiming
     crosshair (hitinformer.effects).
 ]]
@@ -735,11 +836,23 @@ local SAMPLES = {
     },
 }
 
-local CAPTIONS = {
-    dealt = {text = '{8A8F98}DAMAGE DEALT - drag to move', plain = 'DAMAGE DEALT - drag to move'},
-    taken = {text = '{8A8F98}DAMAGE TAKEN - drag to move', plain = 'DAMAGE TAKEN - drag to move'},
-    stats = {text = '{8A8F98}STATISTICS - drag to move', plain = 'STATISTICS - drag to move'},
-}
+local CAPTION_NAMES = {dealt = 'DAMAGE DEALT', taken = 'DAMAGE TAKEN', stats = 'STATISTICS'}
+-- The Overlays switch behind each overlay (also its Windows.positions key).
+local OVERLAY_FLAG = {dealt = 'Dealt', taken = 'Taken', stats = 'Stats'}
+local captionCache = {}
+
+--- The caption line for an overlay's template. Kept per state, so a line's
+--- measured width (cached on the table) survives from frame to frame.
+local function caption(key, off, editing)
+    local id = key .. (off and '+off' or '') .. (editing and '+edit' or '')
+    local c = captionCache[id]
+    if not c then
+        local plain = CAPTION_NAMES[key] .. (off and ' (off)' or '') .. (editing and ' - drag to move' or '')
+        c = {text = '{8A8F98}' .. plain, plain = plain}
+        captionCache[id] = c
+    end
+    return c
+end
 
 local sampleCache = {dealt = {}, taken = {}}
 
@@ -762,7 +875,10 @@ local function sampleLines(kind)
     return lines
 end
 
-local function settingsOpen() return Windows.states.Settings[0] end
+-- The overlays preview (sample lines, the template outline) while the
+-- settings window is open or the layout is being edited, so an empty feed can
+-- still be seen and placed.
+local function settingsOpen() return Windows.states.Settings[0] or windowM.editing() end
 
 local overlayState = {
     dealt = {lines = nil, shown = {}},
@@ -779,7 +895,7 @@ local function withTemplate(key, lines)
     if not settingsOpen() then return lines end
     local shown = overlayState[key].shown
     for i = #shown, 1, -1 do shown[i] = nil end
-    shown[1] = CAPTIONS[key]
+    shown[1] = caption(key, not (allowed() and Overlays[OVERLAY_FLAG[key]][0]), windowM.editing())
     for i = 1, #lines do shown[i + 1] = lines[i] end
     return shown
 end
@@ -823,7 +939,7 @@ local function measure(name, lines)
 end
 
 local function measureOverlays()
-    if not (Overlays.Dealt[0] or Overlays.Taken[0] or Overlays.Stats[0]) then return end
+    if not (Overlays.Dealt[0] or Overlays.Taken[0] or Overlays.Stats[0] or settingsOpen()) then return end
     local k = scaleM.auto() * Overlays.Scale[0]
     overlayPadding.x, overlayPadding.y = math.floor(8 * k + 0.5), math.floor(6 * k + 0.5)
     local now = os.clock() * 1000
@@ -877,17 +993,31 @@ local function overlayStyle(p)
     if fontData.overlay.ptr then p:font(fontData.overlay.ptr) end
 end
 
-local function addOverlay(name, key, stateKey, openFlag, pivot, visible)
+local function addOverlay(name, key, stateKey, pivot, visible, refresh)
     local st = overlayState[stateKey]
     windows:add(name, {
-        open = openFlag,
-        conditions = function() return allowed() and visible() and not isPauseMenuActive() end,
+        -- feeds fade at 30 Hz (or the monitor's rate, feedHz); the overlay
+        -- host holds the frame in between
+        refresh = refresh or 30,
+        -- Always open: the Overlays switch is read in conditions instead, by
+        -- key (a reset may replace the cdata), so a switched-off overlay can
+        -- still be shown while it is placed (settingsOpen: the menu or the
+        -- layout edit), with sample lines.
+        open = new.bool(true),
+        conditions = function()
+            if isPauseMenuActive() then return false end
+            return settingsOpen() or (allowed() and Overlays[key][0] and visible())
+        end,
         pos = Windows.positions[key],
         pivot = pivot,
         size = imgui.ImVec2(0, 0),
-        -- Movable only while the settings window is open, so a stray click in
-        -- a fight cannot shove it across the screen. Closing ends a drag.
-        dragging = settingsOpen,
+        -- Moved and resized only while the layout is edited (Interface tab:
+        -- Edit layout / Edit all mods, or /layout), so a stray click in a
+        -- fight cannot shove it across the screen. The wheel sets the overlay
+        -- text scale, which all three share.
+        movable = true, label = name,
+        resize = {get = function() return Overlays.Scale end, min = 0.5, max = 2.5,
+            onCommit = function() markDirty(); app:requestScale() end},
         titlebarHeight = new.int(-1),
         overlay = new.bool(true),
         role = windowM.ROLE_OVERLAY,
@@ -897,39 +1027,17 @@ local function addOverlay(name, key, stateKey, openFlag, pivot, visible)
     })
 end
 
-addOverlay('Damage dealt', 'Dealt', 'dealt', Overlays.Dealt, imgui.ImVec2(1, 0),
-    function() return settingsOpen() or recordM.lines('dealt')[1] ~= nil end)
-addOverlay('Damage taken', 'Taken', 'taken', Overlays.Taken, imgui.ImVec2(1, 0),
-    function() return settingsOpen() or recordM.lines('taken')[1] ~= nil end)
-addOverlay('Hit statistics', 'Stats', 'stats', Overlays.Stats, imgui.ImVec2(0, 1),
+-- The feeds' rate: 30 Hz, or the monitor's with Overlays.MatchRefresh on.
+local function feedHz() return Overlays.MatchRefresh[0] and windowM.displayHz() or 30 end
+addOverlay('Damage dealt', 'Dealt', 'dealt', imgui.ImVec2(1, 0),
+    function() return recordM.lines('dealt')[1] ~= nil end, feedHz)
+addOverlay('Damage taken', 'Taken', 'taken', imgui.ImVec2(1, 0),
+    function() return recordM.lines('taken')[1] ~= nil end, feedHz)
+addOverlay('Hit statistics', 'Stats', 'stats', imgui.ImVec2(0, 1),
     function() return true end)
 
-windows:buildSizes()
-scaleM.onRebuild(function() windows:buildSizes() end)
-
--- THREE arguments: imgui.OnFrame(cond, beforeFrame, draw). The atlas rebuild
--- must be in the before-frame hook, outside the frame ImGui is building.
-local mainFrame = imgui.OnFrame(function() return not terminating end,
-function()
-    if uiScaleDirty then
-        uiScaleDirty = false
-        commitUIScale()
-    end
-end,
-function()
-    -- Do NOT touch HideCursor / LockPlayer here: akacross.cursor owns them.
-    mousePos.x, mousePos.y = getCursorPos()
-    measureOverlays()
-    notification.RenderNotifications()
-    windows:render()
-    notification.RenderModalNotifications()
-end)
-
-cursorM.setup{guards = {spawned = false}}
-cursorM.attach(mainFrame)
-windows:attachCursor(cursorM, scriptName)
-windows:attachLayers(scriptName)
-notification.AttachCursor(cursorM, scriptName)
+updateUiM.attach(release, app)
+app:start{prepare = function() measureOverlays() end}
 
 -- ---------------------------------------------------------------------------
 -- Native effects: damage numbers and hitmarkers
@@ -954,7 +1062,7 @@ function onD3DPresent()
     local ok, err = pcall(drawM.present)
     if not ok and not presentFailed then
         presentFailed = true   -- once: this runs every frame
-        L.error("effects pass failed: %s", tostring(err))
+        log.error("effects pass failed: %s", tostring(err))
     end
 end
 
@@ -1016,7 +1124,13 @@ local function showHelp()
 end
 
 local function dispatch(params)
-    local sub, rest = tostring(params or ''):match('^%s*(%S*)%s*(.-)%s*$')
+    params = params or ''
+    -- `/hinfo log [level|area]`: what reaches chat (akacross.log). The damage
+    -- log itself is the Log tab.
+    local logArgs = params:match('^%s*[Ll][Oo][Gg]%f[%A]%s*(.-)%s*$')
+    if logArgs then log.reply(logArgs, '/hinfo log') return end
+    if release:command(params) then return end   -- /hinfo update
+    local sub, rest = tostring(params):match('^%s*(%S*)%s*(.-)%s*$')
     sub = (sub or ''):lower()
     if sub == '' then toggleMenu() return end
     if sub == 'on' or sub == 'off' then
@@ -1037,11 +1151,6 @@ local function dispatch(params)
     end
     -- `/hinfo log [level|area]`: what reaches chat (akacross.log, the family's
     -- log subcommand). The damage log itself is the Log tab.
-    if sub == 'log' then
-        if not L.reply then say("Logging needs lib/akacross/log.lua.", CLR_YELLOW) return end
-        L.reply(rest, "/hinfo log", function(line) say(line) end)
-        return
-    end
     if sub == 'help' then showHelp() return end
     say(("Unknown option '%s'."):format(sub), CLR_RED)
     showHelp()
@@ -1054,25 +1163,42 @@ local FLUSH_EVERY = 2.0   -- seconds between damage-log writes
 
 local function flushLog()
     local n, err = recordM.flush()
-    if n == nil then L.warn("damage log not written: %s", tostring(err)) end
+    if n == nil then log.warn("damage log not written: %s", tostring(err)) end
 end
 
 function main()
     rescan()
     if not isSampLoaded() then return end
+    -- the SA-MP API is SAMPFUNCS' (and it needs CLEO for its opcodes)
+    if not isSampfuncsLoaded() then log.error('SAMPFUNCS (with CLEO) is required - not starting') return end
     while not isSampAvailable() do wait(100) end
+    release:start()   -- the post-update notice, then the startup check when turned on
+    -- ASSETS by hash; a working copy (no manifest) has nothing to sync
+    if okDeps and deps.syncAssets then
+        deps.syncAssets({mod = MOD_ID, log = log.scope('assets').line}, function(ok, message, count)
+            if not ok then log.warn("asset sync failed: %s", tostring(message)) end
+            if (count or 0) > 0 then rescan() end
+        end)
+    end
 
-    sampRegisterChatCommand("hinfo", dispatch)
-    log("ready - /hinfo, /hinfo help")
+    cmdM.register("hinfo", dispatch)
+    log.info("ready - /hinfo, /hinfo help, /hinfo log")
+    -- a config file the schema had to reset was backed up first; say where
+    for _, note in ipairs(cfg:notes()) do say(note, CLR_YELLOW) end
 
-    -- Nothing here is per frame (the drawing is in the present and the
-    -- OnFrame), so the loop only has to be as fine as its slowest timer.
-    local lastFlush = os.clock()
+    -- Every frame for the bind poll (a press lasts one); the rest keeps its
+    -- old 100 ms cadence, since the drawing is in the present and the OnFrame.
+    local lastFlush, nextTick = os.clock(), 0
     while true do
-        wait(100)
-        serversM.tick()
+        wait(0)
+        bindSet:poll()
         local now = os.clock()
-        if cfgDirtyAt and now - cfgDirtyAt > SAVE_DELAY then saveConfig() end
+        if now >= nextTick then
+            nextTick = now + 0.1
+            rpM.tick()
+            serversM.tick()
+            cfg:poll(getGameTimer())
+        end
         if now - lastFlush > FLUSH_EVERY then
             lastFlush = now
             flushLog()
@@ -1081,6 +1207,9 @@ function main()
 end
 
 function onWindowMessage(msg, wparam, lparam)
+    -- An armed rebind takes the key first (Escape included: it cancels the
+    -- rebind rather than closing the menu).
+    if bindSet:message(msg, wparam) then return end
     -- Escape closes the focused menu instead of opening the game's pause screen.
     if windowM.escapeKey(msg, wparam, lparam) then return end
 end
@@ -1090,8 +1219,9 @@ function onScriptTerminate(scr, quitGame)
     -- Close the exit gate first: everything below can fault, and nothing may
     -- still be drawing while it does.
     terminating = true
+    pcall(cmdM.release, quitGame)   -- our chat commands; none while the game quits
     effectsOn = false
     pcall(flushLog)
-    pcall(saveConfig)
+    pcall(function() cfg:flush() end)   -- file I/O, safe on quit too
     pcall(effectsM.shutdown)
 end

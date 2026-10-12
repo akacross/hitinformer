@@ -1,5 +1,46 @@
 -- Small chat/log facade for standalone mods that do not load functions.lua.
-local M = { _VERSION = '0.2.0' }
+local M = { _VERSION = '0.3.0' }  -- 0.3.0: say() wraps a message SA-MP's chat would cut off
+
+--[[
+    SA-MP's client chat keeps 144 characters of a line - colour tags included
+    - and drops the rest: radio's BASS notice lost its last third. wrap()
+    splits at spaces into lines that fit, never inside a {RRGGBB} tag, and
+    starts each continuation with the colour in force where the last line
+    ended. A word longer than a whole line is cut where it must be.
+]]
+M.LINE_LIMIT = 144
+
+local function isTag(s, i) return s:sub(i, i + 7):match('^{%x%x%x%x%x%x}$') ~= nil end
+
+--- wrap(text, width[, firstWidth]) -> lines. `firstWidth` for a first line
+--- that shares its space with a prefix.
+function M.wrap(text, width, firstWidth)
+    text = tostring(text or '')
+    local lines, colour = {}, nil
+    local limit = firstWidth or width
+    while #text > limit do
+        local cut
+        -- the last space that keeps the line within the limit
+        for i = limit + 1, 2, -1 do
+            if text:sub(i, i) == ' ' then cut = i; break end
+        end
+        if not cut then
+            cut = limit + 1
+            -- never through a colour tag: back up to its start
+            for i = math.max(1, cut - 7), cut - 1 do
+                if isTag(text, i) and i + 7 >= cut then cut = i; break end
+            end
+        end
+        local line = text:sub(1, cut - 1):gsub('%s+$', '')
+        for tag in line:gmatch('{%x%x%x%x%x%x}') do colour = tag end
+        lines[#lines + 1] = line
+        text = text:sub(cut):gsub('^%s+', '')
+        if colour and text ~= '' and not isTag(text, 1) then text = colour .. text end
+        limit = width
+    end
+    if text ~= '' or #lines == 0 then lines[#lines + 1] = text end
+    return lines
+end
 
 M.colors = {
     grey = 0xC8C8C8,
@@ -20,7 +61,10 @@ function M.helpers(scriptName, shortName, opts)
 
     local function say(message, color)
         if not available() or type(send) ~= 'function' then return false end
-        send(("{%06x}[%s]{FFFFFF} %s"):format(color or M.colors.grey, display, message), -1)
+        local prefix = ("{%06x}[%s]{FFFFFF} "):format(color or M.colors.grey, display)
+        -- every line carries the prefix, so a wrapped message still reads as one mod's
+        local lines = M.wrap(tostring(message), M.LINE_LIMIT - #prefix)
+        for _, line in ipairs(lines) do send(prefix .. line, -1) end
         return true
     end
 

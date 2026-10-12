@@ -16,7 +16,7 @@
     kept alive and rebuilt when a folder is rescanned.
 ]]
 
-local M = { _VERSION = '0.2.0' }
+local M = { _VERSION = '0.2.1' }  -- 0.2.1: Hit feed > Match refresh rate
 
 local ffi = require('ffi')
 local imgui = require('akacross.mimgui')
@@ -265,7 +265,12 @@ local function renderFeed()
     if imgui.SliderFloat("##hiFeedRounding", o.Rounding, 0.0, 12.0, "%.0f") then dirty() end
     style.endLabelled()
 
-    imgui.TextDisabled("While this window is open the feeds show a sample and can be dragged.")
+    checkbox("Match refresh rate", "hiFeedMatchRefresh", o.MatchRefresh,
+        "Redraw the feeds at your monitor's refresh rate instead of 30 times a second:\n"
+        .. "smoother fades, and a new hit shows a little sooner, on a 120 or 144 Hz screen,\n"
+        .. "for a little frame time. No difference on a 60 Hz screen.")
+
+    imgui.TextDisabled("While this window is open the feeds show a sample; Edit layout moves them.")
     imgui.TextDisabled("Text size is the overlay scale on the Interface tab.")
 
     style.section("Statistics")
