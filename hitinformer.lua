@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hitinformer")
 script_description("Damage numbers, hitmarkers, hit sounds, a hit feed and accuracy stats - kept off on roleplay servers.")
-script_version("2.0.1")
+script_version("2.0.2")
 script_authors("akacross")
 script_url("https://gitlab.com/akacross/hitinformer")
 
@@ -154,7 +154,7 @@ local OWN_FILES = {
     'akacross/cursor.lua', 'akacross/draw.lua', 'akacross/font_atlas.lua', 'akacross/fonts.lua',
     'akacross/imgui_funcs.lua', 'akacross/interface.lua', 'akacross/log.lua',
     'akacross/notifications.lua', 'akacross/overlay_client.lua', 'akacross/render.lua',
-    'akacross/scale.lua', 'akacross/style.lua', 'akacross/ui.lua', 'akacross/window.lua',
+    'akacross/scale.lua', 'akacross/style.lua', 'akacross/ui.lua', 'akacross/window.lua', 'akacross/omp_browser.lua',
     'hitinformer/combat.lua', 'hitinformer/effects.lua', 'hitinformer/record.lua',
     'hitinformer/servers.lua', 'hitinformer/settings.lua',
     'akacross/deps.lua', 'akacross/hash.lua',
@@ -409,6 +409,9 @@ local bindSet = hotkeysM.set{binds = Keybinds, menu = Windows.states.Settings, l
 -- The in-game changelog (META-4), newest first: /hinfo version and the
 -- "updated to" notice read it. Player-facing lines only.
 local CHANGELOG = {
+    ["2.0.2"] = {
+        "Hidden while open.mp's in-game server browser (F9) is open, so nothing draws over it; it comes back when the browser closes.",
+    },
     ["2.0.1"] = {
         "The shipped hitmarker, hit sounds and fonts are fetched again when missing or republished.",
         "A missing or damaged file is repaired from this version's own copy, never a newer one.",

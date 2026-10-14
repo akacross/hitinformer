@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2
+
+Shared-runtime catch-up: hitinformer stays out of the way of open.mp's in-game server browser.
+
+- **Hidden while open.mp's in-game server browser (F9) is open**, so nothing draws over it; it comes back when the browser closes. Without open.mp nothing changes.
+
 ## 2.0.1
 
 Every overlay shows while you place it, and the hit feeds can follow your monitor's refresh rate.
