@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.3
+
+Shared-runtime catch-up: hitinformer stays out of the way of open.mp launcher 1.7's in-game server browser too, and costs less per frame while it is on screen.
+
+- **Hidden while open.mp's in-game server browser (F9) is open, with open.mp launcher 1.7 too.** The launcher's updated client was not recognised, so hitinformer drew over the browser again. Without open.mp nothing changes.
+- **Uses a little less time per frame while it is on screen**: the game's chat, dialog and pause state is checked up to ten times a second instead of every frame, and still every frame while a menu is open.
+
 ## 2.0.2
 
 Shared-runtime catch-up: hitinformer stays out of the way of open.mp's in-game server browser.
