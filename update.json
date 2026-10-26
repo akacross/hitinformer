@@ -1,10 +1,10 @@
 {
-    "version": "2.0.3",
-    "lastversion": "2.0.2",
+    "version": "2.1.0",
+    "lastversion": "2.0.3",
     "updatedBy": "akacross",
-    "date": "10/16/26",
-    "time": "06:56",
-    "timestamp": 1792148210,
+    "date": "10/26/26",
+    "time": "17:37",
+    "timestamp": 1793050678,
     "modules": {
         "assets": {
             "audio/hitsounds/thud.wav": {
