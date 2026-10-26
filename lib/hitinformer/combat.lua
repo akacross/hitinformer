@@ -1,44 +1,22 @@
 --[[
-    hitinformer.combat - what just happened, as plain data.
+    hitinformer.combat - what just happened, as plain data: records from
+    onSendBulletSync (our shots), onSendGiveDamage (dealt) and onSendTakeDamage
+    (taken), and the session counters.
 
-    Turns the three SA-MP events this mod listens to into records, and keeps
-    the session counters:
+    The damage RPC has the real damage but no position; lag-compensated bullet
+    sync has the exact hit point but no damage. A dealt record pairs the two
+    within PAIR_WINDOW ms, whichever arrives first; the effects read its
+    position every frame, so a number already on screen moves onto the hit
+    point. Without lag compensation it keeps its body-part bone. No damage is
+    ever estimated.
 
-      onSendBulletSync   a shot WE fired: counted, and when it hit a player its
-                         exact world position is held for a moment
-      onSendGiveDamage   damage we dealt, as the client reports it
-      onSendTakeDamage   damage we took
-
-    PAIRING, AND WHY 1.0.3 COULD NOT DO IT
-
-    The damage RPC carries the real damage but no position. Lag-compensated
-    bullet sync carries the exact hit point but no damage. 1.0.3 made the user
-    pick one: the exact point with a damage GUESSED from a weapon table, or the
-    real damage drawn on a random bone of the body part.
-
-    Here a dealt record takes the damage from the RPC and the position from the
-    bullet that hit the same player within PAIR_WINDOW ms, whichever of the two
-    arrives first. A record that arrives before its bullet is parked and gets
-    the position when the bullet lands, and because the effects read the
-    record's position every frame, a damage number already on screen simply
-    moves onto the hit point. With lag compensation off there is no bullet
-    sync, so the record keeps its body-part bone. No damage is ever estimated.
-
-    WHO, AND WHERE IT MAY GO
-
-    A record carries the other player's name and id (and, for a hit we took,
-    how far away the attacker was) because the hit feed shows them on servers
-    where that is ordinary. It is the feed's decision, through
-    hitinformer.servers, whether they are shown; hitinformer.record never
-    writes them to the damage log, on any server. Only our OWN shots are read -
-    no other player's bullet sync is listened to at all, which is what removed
-    the tracer and the other-player log from 1.0.3.
-
-    Every native is injected through setup(), so the host test runs this with
-    no game.
+    A record carries the other player's name and id (and an attacker's
+    distance) for the feed, which decides via hitinformer.servers whether to
+    show them; hitinformer.record never logs them. Only our own shots are read.
+    Natives are injected through setup(), so the host test needs no game.
 ]]
 
-local M = { _VERSION = '0.2.0' }
+local M = { _VERSION = '0.2.1' }
 
 -- A bullet and a damage RPC for the same player closer together than this
 -- are the same hit. One frame apart in practice; 250 ms covers a hitch.
@@ -49,11 +27,8 @@ M.TARGET_NONE, M.TARGET_PLAYER, M.TARGET_VEHICLE, M.TARGET_OBJECT = 0, 1, 2, 3
 
 M.INVALID_PLAYER = 65535
 
---[[
-    SA-MP body part -> the GTA ped bones (eBoneTag) that part covers. A number
-    anchored to a body part sits on one of these, picked at random so a string
-    of torso hits does not stack every number on the same pixel.
-]]
+-- SA-MP body part -> the GTA ped bones (eBoneTag) it covers. A number anchored
+-- to a part picks one at random, so torso hits don't stack on one pixel.
 M.BODYPARTS = {
     [3] = {name = 'torso',     bones = {3, 4, 21, 31}},
     [4] = {name = 'groin',     bones = {1, 2}},
@@ -95,13 +70,10 @@ local function defaultWeaponName(id)
     return name or ('weapon ' .. tostring(id))
 end
 
---[[
-    CPed::GetBonePosition(CVector *out, eBoneTag bone, bool updateSkinBones),
-    thiscall at 0x5E4280. The prologue was disassembled before this was
-    trusted: this gta_sa.exe is a HOODLUM build and some prologues are DRM
-    detours, but this one is genuine code (mov al,[esp+0xc]; sub esp,0xc).
-    Built lazily so requiring this module outside the game touches no address.
-]]
+-- CPed::GetBonePosition(CVector *out, eBoneTag bone, bool updateSkinBones),
+-- thiscall at 0x5E4280. The prologue is genuine code in this HOODLUM build (not
+-- a DRM detour): mov al,[esp+0xc]; sub esp,0xc. Built lazily, so requiring this
+-- module outside the game touches no address.
 local boneFn, boneOut
 local function defaultBonePosition(ped, bone)
     local ffi = require('ffi')
@@ -152,12 +124,9 @@ end
 -- ---------------------------------------------------------------------------
 -- Session counters
 -- ---------------------------------------------------------------------------
---[[
-    Shots and what they hit come from our own bullet sync, which the client
-    only sends with lag compensation on. Damage totals come from the damage
-    RPCs, which it always sends. `version` moves whenever anything does, so a
-    display can rebuild its strings only when there is something new.
-]]
+-- Shots and hits come from our bullet sync (sent only with lag compensation);
+-- damage totals from the damage RPCs (always sent). `version` moves whenever
+-- anything does, so a display rebuilds its strings only when needed.
 local stats
 
 function M.resetStats()
@@ -205,12 +174,8 @@ end
 -- ---------------------------------------------------------------------------
 -- Events
 -- ---------------------------------------------------------------------------
---[[
-    shot(data) - one of our bullets (onSendBulletSync's data).
-
-    data.target is an ffi struct owned by samp.events, so the numbers are
-    copied out rather than the struct kept.
-]]
+-- shot(data) - one of our bullets (onSendBulletSync's data). data.target is an
+-- ffi struct owned by samp.events: the numbers are copied out.
 function M.shot(data)
     local kind = data.targetType
     stats.shots = stats.shots + 1
@@ -279,11 +244,8 @@ function M.dealt(playerId, damage, weapon, bodypart)
     return rec
 end
 
---[[
-    taken(playerId, damage, weapon, bodypart) -> record. Carries the
-    attacker's name, id and distance for the feed; no ped, because nothing is
-    ever drawn at the shooter.
-]]
+-- taken(playerId, damage, weapon, bodypart) -> record, with the attacker's
+-- name, id and distance for the feed; no ped (nothing is drawn at the shooter).
 function M.taken(playerId, damage, weapon, bodypart)
     local rec = {
         kind = 'taken', time = env.now(), damage = damage or 0,
@@ -297,11 +259,8 @@ function M.taken(playerId, damage, weapon, bodypart)
     return rec
 end
 
---[[
-    anchor(record) -> x, y, z of where a dealt hit should be drawn right now,
-    or nil. The exact point when it was paired, else the live position of its
-    bone - live, so a number anchored to a running player follows them.
-]]
+-- anchor(record) -> x, y, z where a dealt hit is drawn now, or nil: the paired
+-- point, else its bone's live position (so a number follows a running player).
 function M.anchor(rec)
     if rec.x then return rec.x, rec.y, rec.z end
     if not rec.ped then return nil end

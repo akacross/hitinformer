@@ -1,35 +1,20 @@
 --[[
-    hitinformer.record - what is kept of a hit after it has happened.
+    hitinformer.record - what is kept of a hit: the feeds (the last few dealt
+    and taken hits, for the two overlays) and the damage log (this session's
+    lines for the Log tab, and logs\hitinformer\YYYY-MM-DD.log).
 
-      the feeds      the last few dealt and taken hits, for the two overlays
-      the damage log this session's lines for the Log tab, and a file per day
-                     in logs\hitinformer\YYYY-MM-DD.log
+    The log keeps only the hit itself: how much, with what, where on the body,
+    and for dealt hits how far. logLine() cannot take a name or an id. A feed
+    line says who only when the caller passes `showWho` (the player's toggle and
+    hitinformer.servers); without it there is no name, id or attacker distance.
 
-    NAMES AND IDS: THE FEED MAY, THE LOG NEVER DOES
-
-    1.0.3 wrote "Outgoing damage to Name_Surname[118]" into every log line and
-    a file named after the server's IP, and could also log every hit between
-    two OTHER players - a lasting record of who was where and who fought whom.
-    The damage log here keeps only the hit itself: how much, with what, where
-    on the body, and for hits you dealt how far. logLine() has no way to take
-    a name or an id, on any server.
-
-    The feed is on screen for a few seconds and says who you hit and who hit
-    you, the way a deathmatch player expects - but only when the caller says
-    so (feedLine's `showWho`). The entry decides that from the player's toggle
-    and hitinformer.servers: on a listed roleplay server a feed line carries no
-    name, no id and no attacker distance.
-
-    WRITES ARE BATCHED. A burst of fire is dozens of lines a second; they are
-    buffered and appended with one open/close per flush() (the entry flushes on
-    a timer and on shutdown) instead of one per line.
-
-    Colour tags in feed lines are {RRGGBB}, drawn by imgui_funcs.TextColoredRGB.
-    Every line also carries its plain text, which is what gets measured, logged
-    and copied.
+    Writes are buffered and appended with one open/close per flush() (the entry
+    flushes on a timer and on shutdown). Feed colour tags are {RRGGBB}
+    (imgui_funcs.TextColoredRGB); each line also carries its plain text, which
+    is measured, logged and copied.
 ]]
 
-local M = { _VERSION = '0.2.0' }
+local M = { _VERSION = '0.2.1' }
 
 local DEALT_RGB = 0x6BE86B   -- akacross.chat's green
 local TAKEN_RGB = 0xE86B6B   -- and its red
@@ -60,8 +45,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Formatting
 -- ---------------------------------------------------------------------------
---- 46.2 -> "46.2", 46.0 -> "46". Damage in SA-MP is mostly fractional, and a
---- trailing ".0" on the whole ones is noise.
+--- 46.2 -> "46.2", 46.0 -> "46" (a trailing ".0" is noise).
 function M.damageText(d)
     d = d or 0
     local r = math.floor(d * 10 + 0.5) / 10
@@ -85,10 +69,9 @@ end
       dealt   46.2  Name_Surname[118]  Desert Eagle  head  23m
       taken   -9.9  Name_Surname[118]  M4  torso  40m
 
-    Without showWho the name and id are left out, and a taken line also drops
-    the distance - how far away the shooter stood is information about them.
-    The distance on a dealt line is to the player you shot at, which you can
-    see.
+    Without showWho the name and id are left out, and a taken line drops the
+    distance too (it is about the shooter); a dealt line's distance is to the
+    player you shot at, whom you can see.
 ]]
 function M.feedLine(rec, showWho)
     local dmg = M.damageText(rec.damage)
@@ -121,12 +104,8 @@ end
 local feeds = {dealt = {}, taken = {}}
 local versions = {dealt = 0, taken = 0}
 
---[[
-    push into a feed. `limit` is how many lines that overlay shows; anything
-    older is dropped here rather than hidden, so a feed never grows past it.
-    Newest first, because that is the order the overlay reads in. `showWho`
-    is passed to feedLine.
-]]
+-- Pushes into a feed, newest first; lines past `limit` (what the overlay shows)
+-- are dropped.
 function M.feed(rec, limit, showWho)
     local list = feeds[rec.kind]
     if not list then return end

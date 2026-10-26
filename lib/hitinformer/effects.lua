@@ -1,44 +1,25 @@
 --[[
-    hitinformer.effects - what you see and hear on a hit.
+    hitinformer.effects - damage numbers over the player you hit, a hitmarker
+    texture on the hit point, and dealt/taken hit sounds.
 
-      damage numbers   floating text over the player you hit
-      hitmarker        a texture on the hit point
-      hit sounds       one for damage dealt, one for damage taken
-
-    DRAWN THROUGH akacross.draw, NOT renderFontDrawText IN A LOOP
-
-    1.0.3 called the natives from main() every tick, whether or not anything
-    was on screen, and created its fonts with renderCreateFont directly - so
-    every Apply in the font tab leaked a D3D font. Here:
-
-      - the draw pass is handed to akacross.draw once; the entry offers it a
-        present from onD3DPresent and it runs only while `active()` is true,
-        so an idle session costs one comparison a frame;
-      - fonts come from akacross.render's refcounted cache (swapFont), so a
-        spec that did not change is the same handle and a changed one releases
-        the old font exactly once;
-      - with the overlay host running, the pass is submitted centrally and
-        layered with every other mod's drawing instead of wherever this
-        script's present happens to fall.
-
-    QUEUES ARE PRUNED IN THE PASS. 1.0.3 appended forever and re-walked every
-    hit of the session each frame.
-
-    POSITIONS ARE READ LIVE. A number anchored to the player follows them, and
-    a record paired with its bullet after it was queued (see
-    hitinformer.combat) moves onto the exact hit point on the next frame.
-
-    Config is read at call time from the tables handed to setup(), never
-    cached, so a config reset that replaces cdata cannot strand this module on
-    stale fields.
-
-    THE TEMPLATE. While the settings window is open (setPreview), a sample
-    number and hitmarker loop at the aiming crosshair - where a hit lands when
-    you aim - drawn with the live settings, so a font, size, colour, motion or
-    marker change shows immediately without having to shoot someone.
+      - The draw pass is handed to akacross.draw once; the entry offers it a
+        present from onD3DPresent and it runs only while `active()` is true.
+        With the overlay host running it is submitted centrally and layered
+        with every other mod's drawing.
+      - Fonts come from akacross.render's refcounted cache (swapFont): an
+        unchanged spec is the same handle, a changed one releases the old once.
+      - Queues are pruned in the pass. Positions are read live, so a record
+        paired with its bullet after queueing moves onto the hit point.
+      - Stacked (Damage.Stack): one number and one marker per player, the
+        number adding up while the hits keep coming. One per hit put dozens on
+        screen in a burst, and every one is redrawn each frame.
+      - Config is read at call time from the tables given to setup(), so a reset
+        that replaces cdata can't strand this module.
+      - While the settings window is open (setPreview), a sample number and
+        hitmarker loop at the aiming crosshair with the live settings.
 ]]
 
-local M = { _VERSION = '0.2.0' }
+local M = { _VERSION = '0.3.0' }
 
 local bit = require('bit')
 local drawM = require('akacross.draw')
@@ -83,12 +64,9 @@ function M.setup(opts)
     return M
 end
 
---[[
-    Where the game draws its aiming crosshair: TheCamera's
-    m_f3rdPersonCHairMultX / MultY (0xB6EC14 / 0xB6EC10, gta-reversed
-    Camera.h), fractions of the screen that default to 0.53 and 0.4. A value
-    outside (0, 1) - an unreadable or zeroed address - falls back to those.
-]]
+-- The game's aiming crosshair: TheCamera's m_f3rdPersonCHairMultX / MultY
+-- (0xB6EC14 / 0xB6EC10, gta-reversed Camera.h), screen fractions defaulting to
+-- 0.53 and 0.4; a value outside (0, 1) falls back to those.
 function M.gameCrosshair()
     local sw, sh = getScreenResolution()
     local fx, fy = 0.53, 0.4
@@ -141,19 +119,33 @@ end
 -- ---------------------------------------------------------------------------
 local voices = {}   -- path -> {next = i, [1..SOUND_VOICES] = stream}
 
---- Play a sound file (full path) at volume 0..1. Loaded on first use and kept.
+-- A file's voice pool, loaded on first use and kept.
+local function pool(path)
+    local set = voices[path]
+    if set or type(loadAudioStream) ~= 'function' then return set end
+    set = {next = 1}
+    for i = 1, SOUND_VOICES do
+        local ok, stream = pcall(loadAudioStream, path)
+        set[i] = ok and stream or nil
+    end
+    voices[path] = set
+    return set
+end
+
+local function releasePool(path)
+    local set = voices[path]
+    if not set then return end
+    for i = 1, SOUND_VOICES do
+        if set[i] then pcall(releaseAudioStream, set[i]) end
+    end
+    voices[path] = nil
+end
+
+--- Play a sound file (full path) at volume 0..1.
 function M.playSound(path, volume)
     if type(path) ~= 'string' or path == '' then return false end
-    local set = voices[path]
-    if not set then
-        if type(loadAudioStream) ~= 'function' then return false end
-        set = {next = 1}
-        for i = 1, SOUND_VOICES do
-            local ok, stream = pcall(loadAudioStream, path)
-            set[i] = ok and stream or nil
-        end
-        voices[path] = set
-    end
+    local set = pool(path)
+    if not set then return false end
     local stream = set[set.next]
     set.next = set.next % SOUND_VOICES + 1
     if not stream then return false end
@@ -162,13 +154,25 @@ function M.playSound(path, volume)
     return true
 end
 
-function M.releaseSounds()
-    for path, set in pairs(voices) do
-        for i = 1, SOUND_VOICES do
-            if set[i] then pcall(releaseAudioStream, set[i]) end
+--- Load the selected dealt and taken sounds now: loading a file stalls the
+--- frame, so it happens at startup or in the menu, not on a hit. A pool no
+--- longer selected is released.
+function M.preloadSounds()
+    local s, keep = env.sounds, {}
+    for _, file in ipairs({s.DealtFile, s.TakenFile}) do
+        local path = env.soundPath(file)
+        if type(path) == 'string' and path ~= '' then
+            keep[path] = true
+            pool(path)
         end
-        voices[path] = nil
     end
+    for path in pairs(voices) do
+        if not keep[path] then releasePool(path) end
+    end
+end
+
+function M.releaseSounds()
+    for path in pairs(voices) do releasePool(path) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -178,14 +182,32 @@ local function roundDamage(d)
     return tostring(math.floor((d or 0) + 0.5))
 end
 
+-- Takes ped's entry out of the list if it is still showing at t, keeping the
+-- rest in time order. -> the entry, or nil.
+local function take(list, ped, t)
+    for i = #list, 1, -1 do
+        local e = list[i]
+        if e.rec.ped == ped then
+            if t - e.time >= FADE_END then return nil end
+            table.remove(list, i)
+            return e
+        end
+    end
+end
+
 --- A hit we dealt: queue its number and marker, play the dealt sound.
 function M.dealt(rec)
     local d, s = env.damage, env.sounds
     if rec.ped then
+        local stack = d.Stack ~= nil and d.Stack[0]
         if d.Numbers[0] then
-            numbers[#numbers + 1] = {rec = rec, time = rec.time, text = roundDamage(rec.damage)}
+            local total = rec.damage or 0
+            local old = stack and take(numbers, rec.ped, rec.time)
+            if old then total = total + old.total end
+            numbers[#numbers + 1] = {rec = rec, time = rec.time, total = total, text = roundDamage(total)}
         end
         if d.Marker[0] then
+            if stack then take(markers, rec.ped, rec.time) end
             markers[#markers + 1] = {rec = rec, time = rec.time}
         end
     end
@@ -215,19 +237,16 @@ local function fontFlags(d)
                          BORDER = d.FontBorder, SHADOW = d.FontShadow}
 end
 
---[[
-    The spec is only re-read after fontChanged() or a backend switch: building
-    the key string every frame would allocate for a value that changes when
-    someone clicks Apply.
-]]
+-- The spec is re-read only after fontChanged() or a backend switch, not built
+-- every frame.
 local function ensureFont()
     local gen = drawM.generation()
     if fontKey and gen == fontGen then return font end
     local d = env.damage
     local name, size, flags = d.Font, d.FontSize[0], fontFlags(d)
     local key = ('%s|%d|%d'):format(tostring(name), size, flags)
-    -- A different backend's handle means nothing to this one: drop it rather
-    -- than hand it to swap, which would release it into the wrong cache.
+    -- another backend's handle means nothing here: drop it rather than release
+    -- it into the wrong cache
     if gen ~= fontGen then font = nil end
     font = drawM.swapFont(font, name, size, flags)
     if font == nil then font = drawM.acquireFont('Arial', size, flags) end
@@ -260,6 +279,11 @@ local function to255(f)
     return v
 end
 
+-- Whole pixels: a frame is "changed" for the overlay only when something moved
+-- a visible pixel (the camera's sub-pixel drift alone resent the packet), and
+-- text on a pixel is sharper.
+local function px(v) return math.floor(v + 0.5) end
+
 local function drawNumbers(t, d)
     local f = ensureFont()
     if f == nil then return end
@@ -281,9 +305,8 @@ local function drawNumbers(t, d)
                     if wx then x, y = env.project(wx, wy, wz) end
                 end
             else
-                -- Fixed where it first appeared. Taken on the first frame it
-                -- is drawn, not when queued, so a bullet that paired a moment
-                -- later has already moved the anchor onto the hit point.
+                -- fixed where it first appears, taken on the first drawn frame so
+                -- a bullet that paired later has already moved the anchor
                 if not e.sx and env.onScreen(ped) then
                     local wx, wy, wz = env.anchor(e.rec)
                     if wx then e.sx, e.sy = env.project(wx, wy, wz) end
@@ -293,7 +316,7 @@ local function drawNumbers(t, d)
             if x then
                 local age = t - e.time
                 if not e.w then e.w = drawM.measure(f, e.text) end
-                drawM.text(f, e.text, x - e.w / 2, y - h / 2 - age * rise,
+                drawM.text(f, e.text, px(x - e.w / 2), px(y - h / 2 - age * rise),
                     bit.bor(bit.lshift(alphaFor(age, maxAlpha), 24), rgb))
             end
         end
@@ -312,7 +335,7 @@ local function drawMarkers(t, d)
             local wx, wy, wz = env.anchor(e.rec)
             if wx then
                 local x, y = env.project(wx, wy, wz)
-                drawM.texture(tex, x - half, y - half, size, size, 0,
+                drawM.texture(tex, px(x - half), px(y - half), size, size, 0,
                     bit.bor(bit.lshift(alphaFor(t - e.time, 255), 24), 0xFFFFFF))
             end
         end
@@ -324,8 +347,7 @@ local PREVIEW_CYCLE = FADE_END + 500   -- ms: one number's life, then a beat of 
 local previewWidth, previewFont
 
 --- The template: one sample hit at the crosshair, looping, with the live
---- settings. Same geometry as a real hit - the marker centred on the hit
---- point, the number starting on it and rising - so it shows where they go.
+--- settings and the same geometry as a real hit.
 local function drawPreview(t, d)
     local x, y = env.crosshair()
     local age = t % PREVIEW_CYCLE
@@ -335,7 +357,7 @@ local function drawPreview(t, d)
         local tex = ensureTexture()
         if tex ~= nil then
             local size = d.MarkerSize[0]
-            drawM.texture(tex, x - size / 2, y - size / 2, size, size, 0,
+            drawM.texture(tex, px(x - size / 2), px(y - size / 2), size, size, 0,
                 bit.bor(bit.lshift(alphaFor(age, 255), 24), 0xFFFFFF))
         end
     end
@@ -347,7 +369,7 @@ local function drawPreview(t, d)
             local c = d.Color
             local rgb = to255(c.x) * 65536 + to255(c.y) * 256 + to255(c.z)
             local rise = d.Motion[0] == M.MOTION_RISE and RISE_SPEED * env.screenHeight() / 1080 or 0
-            drawM.text(f, PREVIEW_TEXT, x - previewWidth / 2, y - drawM.height(f) / 2 - age * rise,
+            drawM.text(f, PREVIEW_TEXT, px(x - previewWidth / 2), px(y - drawM.height(f) / 2 - age * rise),
                 bit.bor(bit.lshift(alphaFor(age, to255(c.w)), 24), rgb))
         end
     end
@@ -365,8 +387,7 @@ function M.pass()
 end
 
 --- Script teardown. Sounds only: the D3D font and texture go with the device,
---- and releasing them while it is being torn down is the exposure the exit
---- gate exists to avoid.
+--- and releasing them during teardown is what the exit gate avoids.
 function M.shutdown()
     M.clear()
     M.releaseSounds()

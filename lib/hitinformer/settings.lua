@@ -1,22 +1,12 @@
 --[[
-    hitinformer.settings - the settings window's tabs.
-
-    Damage, Feed, Sound, Log and About. The Interface tab is the shared
-    akacross.interface and is wired by the entry, which holds the UI scale.
-
-    The config tables (Settings, Damage, Sounds, Overlays) are read as
-    globals at call time, the way every settings module in this family reads
-    its entry's config - a config reset that replaces a cdata object is picked
-    up on the next frame with nothing to re-point. Everything else is injected
-    through setup().
-
-    Layout is the family's: section headings, a fixed label gutter
-    (style.labelled), "Label On/Off" checkboxes and a tooltip on every control.
-    Combos are BeginCombo + Selectable, so no C string array has to be built,
-    kept alive and rebuilt when a folder is rescanned.
+    hitinformer.settings - the Damage, Feed, Sound, Log and About tabs (the
+    entry wires the shared Interface tab). Settings, Damage, Sounds and Overlays
+    are read as globals at call time, so a reset that replaces cdata is picked
+    up next frame; everything else comes through setup(). Combos are BeginCombo
+    + Selectable, so no C string array has to be kept alive across a rescan.
 ]]
 
-local M = { _VERSION = '0.2.1' }  -- 0.2.1: Hit feed > Match refresh rate
+local M = { _VERSION = '0.2.2' }
 
 local ffi = require('ffi')
 local imgui = require('akacross.mimgui')
@@ -136,6 +126,10 @@ local function renderDamage()
     style.section("Damage numbers")
     checkbox("Damage numbers", "hiNumbers", d.Numbers,
         "Show how much damage each hit did, over the player you hit.")
+    checkbox("Add up hits on a player", "hiStack", d.Stack,
+        "One number per player that adds up while you keep hitting them, and one hitmarker.\n"
+        .. "Off: a number and a hitmarker for every hit. In a fight that puts dozens on screen,\n"
+        .. "which costs frames.")
 
     style.labelled("Position")
     choice("##hiPlacement", d.Placement, PLACEMENT)
@@ -293,7 +287,7 @@ local function soundRow(label, id, enabled, fileKey, volume, tip)
     style.labelled("Sound")
     local file = fileChoice("##" .. id .. "File", s[fileKey], sounds)
     style.endLabelled()
-    if file then s[fileKey] = file; dirty() end
+    if file then s[fileKey] = file; dirty(); env.effects.preloadSounds() end
     imgui.SameLine()
     if imgui.Button("Play##" .. id) then
         env.effects.playSound(env.soundPath(s[fileKey]), volume[0])

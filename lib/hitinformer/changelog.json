@@ -1,0 +1,43 @@
+{
+    "entries": [
+        {
+            "version": "2.1.0",
+            "changes": [
+                "Hits on the same player add up: one damage number that counts up while you keep hitting them, and one hitmarker, instead of one of each per hit. A burst of fire put dozens on screen and cost frames. Damage tab > Add up hits on a player (on by default) switches back to one per hit.",
+                "The first hit after joining, or after choosing a different hit sound, no longer freezes the game for a moment: the sounds are loaded when hitinformer starts and when you pick one, not on the hit.",
+                "The akacross libraries it shares with the other akacross mods now update on their own, as Shared runtime in Interface > Updates: a fix to them no longer waits for a new version of this mod."
+            ]
+        },
+        {
+            "version": "2.0.3",
+            "changes": [
+                "Hides under open.mp's in-game server browser (F9) again with open.mp launcher 1.7, whose updated client it did not recognise.",
+                "Uses a little less time per frame while it is on screen: the game's chat, dialog and pause state is checked up to ten times a second instead of every frame (still every frame while a menu is open)."
+            ]
+        },
+        {
+            "version": "2.0.2",
+            "changes": [
+                "Hidden while open.mp's in-game server browser (F9) is open, so nothing draws over it; it comes back when the browser closes."
+            ]
+        },
+        {
+            "version": "2.0.1",
+            "changes": [
+                "The shipped hitmarker, hit sounds and fonts are fetched again when missing or republished.",
+                "A missing or damaged file is repaired from this version's own copy, never a newer one.",
+                "Settings save after a change instead of every second.",
+                "The server is recognised the same way as by every akacross mod; names stay out of the feed on the listed roleplay servers.",
+                "A Menu key you can bind to open this window (unbound by default).",
+                "Updates are offered, never installed on their own: Interface tab > Updates shows what an update would download, and /hinfo update installs it. Checking at startup is off by default.",
+                "Menus and on-screen panels redraw only when something changes or you use them, which leaves more frames for the game; /perf shows what every akacross mod costs per frame.",
+                "A key you have just bound no longer fires on the same press that bound it.",
+                "Closing the game no longer releases graphics objects into a device that is shutting down (a crash on exit).",
+                "The hit feeds and statistics move and resize only while you edit the layout (Interface tab > Edit layout for this mod, Edit all mods for every mod at once, or /layout): drag to move, scroll over it to resize, Escape or Done to finish. Opening the settings window no longer makes it movable.",
+                "Hit feed > Match refresh rate (off by default): the feeds redraw at your monitor's refresh rate instead of 30 times a second - smoother fades, and a hit shows a little sooner.",
+                "While the settings window is open or you edit the layout, every overlay shows where it goes - switched off too, marked (off) - with sample lines in an empty feed.",
+                "/hinfo version shows this list."
+            ]
+        }
+    ]
+}

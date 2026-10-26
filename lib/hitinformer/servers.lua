@@ -1,49 +1,25 @@
 --[[
-    hitinformer.servers - the servers where hitinformer keeps to what the
-    player could see anyway.
+    hitinformer.servers - the servers where the feed never carries a name, an
+    id or an attacker's distance (metagaming on roleplay servers gets people
+    banned). Everything else works as anywhere.
 
-    On most servers the hit feed says who you hit and who hit you - a name, an
-    id and, for an attacker, how far away they were. That is ordinary on a
-    deathmatch server. On a roleplay server it is metagaming: knowing a
-    player's name or id at a distance where no nametag would tell you gets
-    people banned. So on every server whose name contains an entry of LIST the
-    feed never carries a name, an id or an attacker's distance. Everything else
-    - damage numbers, the hitmarker, hit sounds, the feed itself, statistics
-    and the damage log - works exactly as it does anywhere else.
+    The list is a constant, not a setting: changing it is a code change and a
+    release.
 
-    THE LIST IS THE AUTHOR'S, NOT THE PLAYER'S
+    The name is akacross.rp's (rp.serverName(), re-read once a second until a
+    profile is known, since sampGetCurrentServerName() is "" until connected).
+    Until a name has been read the server counts as restricted. rp stops
+    reading once it recognises a server, so listed -> unlisted keeps the
+    restriction until reload (the safe direction).
 
-    It is a constant in this file, deliberately: there is no setting, no config
-    file and no menu for it, so a player cannot take a server off it. Changing
-    it is a code change and a release.
-
-    THE NAME COMES FROM akacross.rp
-
-    sampGetCurrentServerName() answers "" until the gamestate is CONNECTED (3),
-    so a single read at load would decide "not listed" for the whole session.
-    akacross.rp already re-reads it (rp.tick() in the main loop, once a second
-    until a profile is known) and keeps the last name it read, matched or not,
-    as rp.serverName(). tick() here only compares that name with the last one
-    it decided on. Until a name has been read the server counts as restricted,
-    so nothing about another player can be shown before the answer is known.
-
-    rp stops reading once it has recognised the server, so a reconnect from a
-    listed server to an unlisted one keeps the restriction until the script
-    reloads. That is the safe direction; the other one (unlisted -> listed) is
-    picked up, because rp keeps reading while the server is unknown.
-
-    MATCHING is a case-insensitive plain substring, after the server's
-    {RRGGBB} colour tags are stripped. Plain, not a pattern, because server
-    names are full of the punctuation a pattern would choke on.
+    Matching is a case-insensitive plain substring after stripping {RRGGBB}
+    tags (server names are full of pattern punctuation).
 ]]
 
-local M = { _VERSION = '0.3.0' }  -- 0.3.0: the server name is akacross.rp's, not a read of its own
+local M = { _VERSION = '0.3.1' }
 
---[[
-    Unity Roleplay covers both "Unity Roleplay [ENG]" and the maintenance name
-    "Unity Roleplay [Restarting for Maintenance]". Horizon and Lawless are
-    matched on the same single words akacross.rp uses to recognise them.
-]]
+-- "Unity Roleplay" covers "[ENG]" and "[Restarting for Maintenance]"; Horizon
+-- and Lawless match the words akacross.rp recognises them by.
 M.LIST = {'Unity Roleplay', 'Horizon', 'Lawless'}
 
 -- ---------------------------------------------------------------------------
@@ -107,11 +83,7 @@ function M.tick()
     decide()
 end
 
---[[
-    True on a listed server, and also before the server name is known: until
-    then nothing about another player may be shown, so not knowing counts as
-    restricted.
-]]
+-- True on a listed server, and before the name is known.
 function M.restricted() return state.name == nil or state.matched ~= nil end
 
 --- The entry that matched, or nil.
