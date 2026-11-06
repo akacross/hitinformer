@@ -1,6 +1,14 @@
 {
     "entries": [
         {
+            "version": "2.1.1",
+            "changes": [
+                "Damage tab > Drawing > ImGui renderer draws the damage numbers and hitmarkers through ImGui instead of the game renderer: smoothed edges and proper transparency, as hud's ImGui renderer.",
+                "The hit feeds, the statistics and the damage numbers hide with the rest of the overlays: behind the scoreboard and open.mp's server browser, with the chat display switched off, and while F10 is held for a screenshot, as fastmap's map does.",
+                "The first hit no longer stutters: the damage-number font and the hitmarker image are loaded when hitinformer starts, and stay loaded between fights. The settings menu's font list is read at startup too, not the first time you open it."
+            ]
+        },
+        {
             "version": "2.1.0",
             "changes": [
                 "Hits on the same player add up: one damage number that counts up while you keep hitting them, and one hitmarker, instead of one of each per hit. A burst of fire put dozens on screen and cost frames. Damage tab > Add up hits on a player (on by default) switches back to one per hit.",

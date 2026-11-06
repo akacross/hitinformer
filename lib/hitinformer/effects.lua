@@ -19,7 +19,7 @@
         hitmarker loop at the aiming crosshair with the live settings.
 ]]
 
-local M = { _VERSION = '0.3.0' }
+local M = { _VERSION = '0.4.0' }
 
 local bit = require('bit')
 local drawM = require('akacross.draw')
@@ -264,6 +264,37 @@ local function ensureTexture()
     return texture
 end
 
+-- What the last prime was drawn for: the backend generation and whether the
+-- overlay host drew it (it loads its own copies).
+local primedFor
+
+local function primeKey()
+    return drawM.generation() * 2 + (drawM.centralReady() and 1 or 0)
+end
+
+--- True while the font and the hitmarker have not been drawn on this backend.
+function M.cold()
+    return textureDirty or not fontKey or primedFor ~= primeKey()
+end
+
+-- Draws the font's digits and the hitmarker once, invisibly, so whoever draws
+-- them (this backend or the overlay host) has them loaded before a hit.
+local function prime()
+    local f, tex = ensureFont(), ensureTexture()
+    if f ~= nil then drawM.text(f, '0123456789', 0, 0, 0) end
+    if tex ~= nil then drawM.texture(tex, 0, 0, 1, 1, 0, 0) end
+    primedFor = primeKey()
+end
+
+--- Lets go of the font and the hitmarker on the backend that made them, before
+--- akacross.draw switches; the next pass makes and primes them again.
+function M.releaseResources()
+    if font ~= nil then drawM.releaseFont(font) end
+    if texture ~= nil then drawM.releaseTexture(texture) end
+    font, fontKey, texture, textureDirty, primedFor = nil, nil, nil, true, nil
+    for i = 1, #numbers do numbers[i].w = nil end
+end
+
 -- ---------------------------------------------------------------------------
 -- The draw pass
 -- ---------------------------------------------------------------------------
@@ -381,6 +412,7 @@ function M.pass()
     prune(numbers, t)
     prune(markers, t)
     local d = env.damage
+    if M.cold() then prime() end
     if numbers[1] then drawNumbers(t, d) end
     if markers[1] then drawMarkers(t, d) end
     if previewOn then drawPreview(t, d) end

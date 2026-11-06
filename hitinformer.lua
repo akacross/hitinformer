@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hitinformer")
 script_description("Damage numbers, hitmarkers, hit sounds, a hit feed and accuracy stats - kept off on roleplay servers.")
-script_version("2.1.0")
+script_version("2.1.1")
 script_authors("akacross")
 script_url("https://gitlab.com/akacross/hitinformer")
 
@@ -69,6 +69,10 @@ local DEPENDENCIES = {
     {name = 'akacross.imgui_funcs',   var = 'imgui_funcs'},
     {name = 'akacross.font_atlas',    var = 'fontAtlasM'},
     {name = 'akacross.draw',          var = 'drawM'},
+    -- the ImGui backend akacross.draw can switch to (Damage tab > Drawing)
+    {name = 'akacross.draw_imgui',    var = 'drawImguiM', required = false},
+    -- checkChatDialogScoreboardConsolePause, published by install_globals() below
+    {name = 'akacross.functions',     var = 'extra_funcs'},
     {name = 'hitinformer.combat',     var = 'combatM'},
     {name = 'hitinformer.effects',    var = 'effectsM'},
     {name = 'hitinformer.record',     var = 'recordM'},
@@ -208,12 +212,17 @@ local interfaceM   = modules.interfaceM
 local imgui_funcs  = modules.imgui_funcs
 local fontAtlasM   = modules.fontAtlasM
 local drawM        = modules.drawM
+-- loading it registers akacross.draw's 'imgui' backend; nil when it failed
+local drawImguiM   = modules.drawImguiM
 local combatM      = modules.combatM
 local effectsM     = modules.effectsM
 local recordM      = modules.recordM
 local serversM     = modules.serversM
 local rpM          = modules.rpM
 local settingsM    = modules.settingsM
+
+local extra_funcs  = modules.extra_funcs
+extra_funcs.install_globals()
 
 local new = imgui.new
 
@@ -262,6 +271,8 @@ Damage = {
     Marker     = new.bool(true),
     MarkerFile = 'cross.png',
     MarkerSize = new.int(20),
+    -- what draws the numbers and markers: 'native' (the game renderer) or 'imgui'
+    Renderer   = 'native',
 }
 
 Sounds = {
@@ -331,7 +342,10 @@ local cfg = configM.open('hitinformer')
     :register('settings', Settings, {schema = {version = 1, ranges = {uiScale = {0.5, 2.0}}}})
     :register('damage', Damage, {schema = {version = 1,
         ranges = {FontSize = {8, 40}, MarkerSize = {8, 64}, Placement = {0, 1}, Motion = {0, 1}},
-        conform = function(t) if t.Font == '' then t.Font = 'Arial' end end}})
+        conform = function(t)
+            if t.Font == '' then t.Font = 'Arial' end
+            if t.Renderer ~= 'imgui' then t.Renderer = 'native' end
+        end}})
     :register('sounds', Sounds, {schema = {version = 1, ranges = {DealtVolume = {0, 1}, TakenVolume = {0, 1}}}})
     :register('overlays', Overlays, {schema = {version = 1,
         ranges = {Lines = {1, recordM.MAX_FEED}, Duration = {1, 10}, Scale = {0.4, 3.0}, Rounding = {0, 12}}}})
@@ -406,6 +420,15 @@ local function showWho()
     return Overlays.Names[0] and not serversM.restricted()
 end
 
+-- fastmap's overlay guard: up with chat or a dialog open, hidden behind the
+-- scoreboard and the pause menu, with the chat display off and while F10 is down.
+local function overlaysAllowed()
+    return isSampAvailable()
+        and checkChatDialogScoreboardConsolePause(false, false, true, false, true)
+        and sampGetChatDisplayMode() > 0
+        and not isKeyDown(VK_F10)
+end
+
 local function clearScreen()
     effectsM.clear()
     recordM.clearFeeds()
@@ -443,7 +466,25 @@ effectsM.setup{
     soundPath = function(file) return SOUND_DIR .. tostring(file) end,
 }
 
+-- The renderer the Damage tab asked for, applied on the next present (the
+-- font and hitmarker belong to the backend that made them). The saved one is
+-- applied on the first present, before anything is made.
+local pendingRenderer = Damage.Renderer
+
+local function applyRenderer(name)
+    if not drawM.available(name) then name = 'native' end
+    Damage.Renderer = name
+    if drawM.backend() == name then return end
+    effectsM.releaseResources()
+    drawM.use(name)
+end
+
 settingsM.setup{
+    renderer = {
+        available = function() return drawM.available('imgui') end,
+        get = function() return pendingRenderer or Damage.Renderer end,
+        set = function(name) pendingRenderer = name; markDirty() end,
+    },
     effects = effectsM,
     record = recordM,
     combat = combatM,
@@ -636,6 +677,7 @@ local function resetToDefaults()
     Windows.states.Settings[0] = true
     rescan()
     effectsM.fontChanged()
+    pendingRenderer = Damage.Renderer
     app:requestScale()
     saveConfig()
     notification.Notification(scriptName, "Settings reset to defaults.", "warn", 6.0)
@@ -865,7 +907,7 @@ local function addOverlay(name, key, stateKey, pivot, visible, refresh)
         -- reset may replace the cdata), so a switched-off overlay can be placed
         open = new.bool(true),
         conditions = function()
-            if isPauseMenuActive() then return false end
+            if not overlaysAllowed() then return false end
             return settingsOpen() or (allowed() and Overlays[key][0] and visible())
         end,
         pos = Windows.positions[key],
@@ -909,9 +951,17 @@ drawM.attach(effectsM.pass, function() return effectsOn end)
 
 local presentFailed = false
 function onD3DPresent()
+    if pendingRenderer and not terminating then
+        local name = pendingRenderer
+        pendingRenderer = nil
+        local ok, err = pcall(applyRenderer, name)
+        if not ok then log.error("renderer switch failed: %s", tostring(err)) end
+    end
     -- The number/marker template follows the settings window.
     effectsM.setPreview(Windows.states.Settings[0] and allowed())
-    effectsOn = not terminating and effectsM.active() and allowed() and not isPauseMenuActive()
+    -- cold: the pass draws the font and hitmarker once, unseen, before a hit
+    effectsOn = not terminating and allowed() and overlaysAllowed()
+        and (effectsM.active() or effectsM.cold())
     if not effectsOn then return end
     local ok, err = pcall(drawM.present)
     if not ok and not presentFailed then
@@ -1021,6 +1071,7 @@ function main()
     while not isSampAvailable() do wait(100) end
     soundsReady = true
     effectsM.preloadSounds()   -- not on the first hit
+    settingsM.preload()        -- not on the menu's first open
     release:start()   -- the post-update notice, then the startup check when turned on
     -- ASSETS by hash; a working copy (no manifest) has nothing to sync
     if okDeps and deps.syncAssets then

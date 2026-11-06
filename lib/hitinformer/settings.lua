@@ -6,7 +6,7 @@
     + Selectable, so no C string array has to be kept alive across a rescan.
 ]]
 
-local M = { _VERSION = '0.2.2' }
+local M = { _VERSION = '0.3.0' }
 
 local ffi = require('ffi')
 local imgui = require('akacross.mimgui')
@@ -116,6 +116,7 @@ local FONT_FLAGS = {
 local buffers = {
     damage = new.float[4](0, 0, 0, 0),
     background = new.float[4](0, 0, 0, 0),
+    imgui = new.bool(false),
 }
 
 -- ---------------------------------------------------------------------------
@@ -198,6 +199,22 @@ local function renderDamage()
     style.labelled("Size")
     if imgui.SliderInt("##hiMarkerSize", d.MarkerSize, 8, 64, "%d px") then dirty() end
     style.endLabelled()
+
+    -- env.renderer: {available(), get(), set(name)}; the switch lands on the next present
+    local r = env.renderer
+    if r then
+        style.section("Drawing")
+        if r.available() then
+            buffers.imgui[0] = r.get() == 'imgui'
+            if imgui.Checkbox("ImGui renderer##hiImgui", buffers.imgui) then
+                r.set(buffers.imgui[0] and 'imgui' or 'native')
+            end
+            tooltip("Draws the damage numbers and hitmarkers through ImGui instead of the\n"
+                .. "game renderer: smoothed edges and proper transparency, as hud's ImGui renderer.")
+        else
+            imgui.TextDisabled("ImGui renderer unavailable (akacross.draw_imgui did not load)")
+        end
+    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -411,6 +428,11 @@ function M.tabs()
         {id = 'sound',   label = withIcon('VOLUME_UP', 'Sound'),    draw = renderSound},
         {id = 'log',     label = withIcon('FILE_ALT', 'Log'),       draw = renderLog},
     }
+end
+
+--- The Damage tab's font list, read before the menu first opens.
+function M.preload()
+    require('akacross.fonts').families()
 end
 
 --- Last in the bar, after the entry's Interface tab.
