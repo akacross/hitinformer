@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hitinformer")
 script_description("Damage numbers, hitmarkers, hit sounds, a hit feed and accuracy stats - kept off on roleplay servers.")
-script_version("2.1.1")
+script_version("2.1.2")
 script_authors("akacross")
 script_url("https://gitlab.com/akacross/hitinformer")
 
@@ -271,8 +271,6 @@ Damage = {
     Marker     = new.bool(true),
     MarkerFile = 'cross.png',
     MarkerSize = new.int(20),
-    -- what draws the numbers and markers: 'native' (the game renderer) or 'imgui'
-    Renderer   = 'native',
 }
 
 Sounds = {
@@ -344,7 +342,7 @@ local cfg = configM.open('hitinformer')
         ranges = {FontSize = {8, 40}, MarkerSize = {8, 64}, Placement = {0, 1}, Motion = {0, 1}},
         conform = function(t)
             if t.Font == '' then t.Font = 'Arial' end
-            if t.Renderer ~= 'imgui' then t.Renderer = 'native' end
+            t.Renderer = nil   -- the old renderer switch: mimgui is the only renderer
         end}})
     :register('sounds', Sounds, {schema = {version = 1, ranges = {DealtVolume = {0, 1}, TakenVolume = {0, 1}}}})
     :register('overlays', Overlays, {schema = {version = 1,
@@ -466,25 +464,7 @@ effectsM.setup{
     soundPath = function(file) return SOUND_DIR .. tostring(file) end,
 }
 
--- The renderer the Damage tab asked for, applied on the next present (the
--- font and hitmarker belong to the backend that made them). The saved one is
--- applied on the first present, before anything is made.
-local pendingRenderer = Damage.Renderer
-
-local function applyRenderer(name)
-    if not drawM.available(name) then name = 'native' end
-    Damage.Renderer = name
-    if drawM.backend() == name then return end
-    effectsM.releaseResources()
-    drawM.use(name)
-end
-
 settingsM.setup{
-    renderer = {
-        available = function() return drawM.available('imgui') end,
-        get = function() return pendingRenderer or Damage.Renderer end,
-        set = function(name) pendingRenderer = name; markDirty() end,
-    },
     effects = effectsM,
     record = recordM,
     combat = combatM,
@@ -677,7 +657,6 @@ local function resetToDefaults()
     Windows.states.Settings[0] = true
     rescan()
     effectsM.fontChanged()
-    pendingRenderer = Damage.Renderer
     app:requestScale()
     saveConfig()
     notification.Notification(scriptName, "Settings reset to defaults.", "warn", 6.0)
@@ -944,19 +923,14 @@ app:start{prepare = function() measureOverlays() end}
 -- ---------------------------------------------------------------------------
 -- Handed to akacross.draw once, offered a present from onD3DPresent. The
 -- visible predicate is derived once per present (backends may read it from
--- another thread); submitted through the overlay host when one runs.
+-- another thread); submitted through the overlay host when one runs. Recorded
+-- at the monitor's rate: the mod's whole ImGui frame follows this pass.
 local effectsOn = false
 drawM.central('hitinformer:effects', 110)
-drawM.attach(effectsM.pass, function() return effectsOn end)
+drawM.attach(effectsM.pass, function() return effectsOn end, {refresh = windowM.displayHz})
 
 local presentFailed = false
 function onD3DPresent()
-    if pendingRenderer and not terminating then
-        local name = pendingRenderer
-        pendingRenderer = nil
-        local ok, err = pcall(applyRenderer, name)
-        if not ok then log.error("renderer switch failed: %s", tostring(err)) end
-    end
     -- The number/marker template follows the settings window.
     effectsM.setPreview(Windows.states.Settings[0] and allowed())
     -- cold: the pass draws the font and hitmarker once, unseen, before a hit
@@ -1107,7 +1081,7 @@ end
 
 function onWindowMessage(msg, wparam, lparam)
     -- an armed rebind takes the key first (Escape cancels the rebind)
-    if bindSet:message(msg, wparam) then return end
+    if bindSet:message(msg, wparam, lparam) then return end
     -- Escape closes the focused menu instead of opening the game's pause screen.
     if windowM.escapeKey(msg, wparam, lparam) then return end
 end

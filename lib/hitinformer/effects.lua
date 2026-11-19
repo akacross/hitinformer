@@ -19,7 +19,7 @@
         hitmarker loop at the aiming crosshair with the live settings.
 ]]
 
-local M = { _VERSION = '0.4.0' }
+local M = { _VERSION = '0.4.1' }
 
 local bit = require('bit')
 local drawM = require('akacross.draw')
@@ -272,9 +272,11 @@ local function primeKey()
     return drawM.generation() * 2 + (drawM.centralReady() and 1 or 0)
 end
 
---- True while the font and the hitmarker have not been drawn on this backend.
+--- True while the font and the hitmarker are not ready on this backend: not
+--- drawn yet, or the font still waits for its bake (which needs the pass running).
 function M.cold()
     return textureDirty or not fontKey or primedFor ~= primeKey()
+        or (drawM.pending ~= nil and drawM.pending())
 end
 
 -- Draws the font's digits and the hitmarker once, invisibly, so whoever draws

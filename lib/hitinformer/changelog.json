@@ -1,6 +1,16 @@
 {
     "entries": [
         {
+            "version": "2.1.2",
+            "changes": [
+                "No stall on the first hit: the damage-number font is ready before the first hit lands.",
+                "Damage numbers update at the monitor's rate.",
+                "Its text always draws with mimgui. The old renderer setting is gone; a saved choice is dropped.",
+                "Keybinds: left and right Shift, Ctrl and Alt are separate keys, and a modifier on its own can be a bind.",
+                "Built on shared runtime 1.1.0: if a later runtime drops something this version needs, it keeps running on its own copy of the older files until it updates."
+            ]
+        },
+        {
             "version": "2.1.1",
             "changes": [
                 "Damage tab > Drawing > ImGui renderer draws the damage numbers and hitmarkers through ImGui instead of the game renderer: smoothed edges and proper transparency, as hud's ImGui renderer.",
