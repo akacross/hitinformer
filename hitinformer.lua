@@ -1,9 +1,9 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hitinformer")
 script_description("Damage numbers, hitmarkers, hit sounds, a hit feed and accuracy stats - kept off on roleplay servers.")
-script_version("2.1.4")
+script_version("2.1.5")
 script_authors("akacross")
-script_url("https://gitlab.com/akacross/hitinformer")
+script_url("https://github.com/akacross/hitinformer")
 
 -- Profiler first (akacross.perf): it has to see every wait() and event handler
 -- this script registers. Inert until /perf turns it on for every mod at once.
@@ -32,7 +32,7 @@ local scriptName    = thisScriptRef.name
 local scriptVersion = tostring(thisScriptRef.version or '')
 local shortName     = "hinfo"
 local MOD_ID        = 'hitinformer'
-local REPO_URL      = 'https://gitlab.com/akacross/hitinformer'
+local REPO_URL      = 'https://updates.akacross.com/akacross/hitinformer'
 local RELEASE_REF   = 'v' .. scriptVersion
 
 -- Exit gate: set in onScriptTerminate so the OnFrame and the native pass stop
@@ -84,11 +84,11 @@ local DEPENDENCIES = {
 -- (deps.syncAssets). The fonts are autobind's bytes and paths. Sounds and
 -- markers a player adds are theirs and never listed.
 local ASSETS = {
-    {path = 'hitmarkers/cross.png', url = 'https://gitlab.com/akacross/hitinformer/-/raw/main/resource/hitmarkers/cross.png'},
-    {path = 'audio/hitsounds/thud.wav', url = 'https://gitlab.com/akacross/hitinformer/-/raw/main/resource/audio/hitsounds/thud.wav'},
-    {path = 'audio/hitsounds/tick.wav', url = 'https://gitlab.com/akacross/hitinformer/-/raw/main/resource/audio/hitsounds/tick.wav'},
-    {path = 'fonts/fa-solid-900.ttf', url = 'https://gitlab.com/akacross/autobind/-/raw/main/resource/fonts/fa-solid-900.ttf'},
-    {path = 'fonts/SamsungSans-Medium.ttf', url = 'https://gitlab.com/akacross/autobind/-/raw/main/resource/fonts/SamsungSans-Medium.ttf'},
+    {path = 'hitmarkers/cross.png', url = 'https://updates.akacross.com/akacross/hitinformer/-/raw/main/resource/hitmarkers/cross.png'},
+    {path = 'audio/hitsounds/thud.wav', url = 'https://updates.akacross.com/akacross/hitinformer/-/raw/main/resource/audio/hitsounds/thud.wav'},
+    {path = 'audio/hitsounds/tick.wav', url = 'https://updates.akacross.com/akacross/hitinformer/-/raw/main/resource/audio/hitsounds/tick.wav'},
+    {path = 'fonts/fa-solid-900.ttf', url = 'https://updates.akacross.com/akacross/autobind/-/raw/main/resource/fonts/fa-solid-900.ttf'},
+    {path = 'fonts/SamsungSans-Medium.ttf', url = 'https://updates.akacross.com/akacross/autobind/-/raw/main/resource/fonts/SamsungSans-Medium.ttf'},
 }
 
 -- ---------------------------------------------------------------------------

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.5
+
+hitinformer now updates from akacross's own server. It behaves as before.
+
+- **Updates and repairs come from updates.akacross.com** instead of GitLab, which kept refusing players with rate limits. If that server is down, the same files come from this GitHub repository.
+- **Built on shared runtime 1.4.0**, which brings that fallback to every akacross mod.
+- **Manifest.** Every file is pinned to v2.1.5 and the runtime files to runtime v1.4.0, with hashes, so a modified or missing file is repaired from the release.
+
 ## 2.1.4
 
 Built on shared runtime 1.3.0. hitinformer behaves as before.
