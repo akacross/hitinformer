@@ -1,6 +1,12 @@
 {
     "entries": [
         {
+            "version": "2.1.4",
+            "changes": [
+                "Built on shared runtime 1.3.0: the interface code uses the Dear ImGui 1.93.1 API and runs on whichever mimgui build you picked."
+            ]
+        },
+        {
             "version": "2.1.3",
             "changes": [
                 "Built on shared runtime 1.2.0, so it runs on the shared runtime again instead of a pinned copy of 1.1.0."

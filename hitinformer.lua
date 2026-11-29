@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hitinformer")
 script_description("Damage numbers, hitmarkers, hit sounds, a hit feed and accuracy stats - kept off on roleplay servers.")
-script_version("2.1.3")
+script_version("2.1.4")
 script_authors("akacross")
 script_url("https://gitlab.com/akacross/hitinformer")
 
@@ -851,7 +851,7 @@ local function drawLines(lines)
             local left = lifetime - (now - line.time)
             if left < FADE_TIME then alpha = math.max(0, left / FADE_TIME) end
         end
-        imgui.PushStyleVarFloat(imgui.StyleVar.Alpha, alpha)
+        imgui.PushStyleVar(imgui.StyleVar.Alpha, alpha)
         imgui_funcs.TextColoredRGB(line.text)
         imgui.PopStyleVar()
     end

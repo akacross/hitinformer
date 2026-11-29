@@ -6,7 +6,7 @@
     + Selectable, so no C string array has to be kept alive across a rescan.
 ]]
 
-local M = { _VERSION = '0.3.1' }
+local M = { _VERSION = '0.3.2' }
 
 local ffi = require('ffi')
 local imgui = require('akacross.mimgui')
@@ -340,7 +340,7 @@ local function renderLog()
     if imgui.Button("Clear##hiLog") then env.record.clearLog() end
     tooltip("Clear this list. The log file is kept.")
 
-    if imgui.BeginChild("##hiLogLines", imgui.ImVec2(0, 0), true) then
+    if imgui.BeginChild("##hiLogLines", imgui.ImVec2(0, 0), imgui.ChildFlags.Borders) then
         local needle = ffi.string(filterBuf):lower()
         local shown = 0
         for i = #lines, 1, -1 do
