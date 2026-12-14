@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hitinformer")
 script_description("Damage numbers, hitmarkers, hit sounds, a hit feed and accuracy stats - kept off on roleplay servers.")
-script_version("2.1.5")
+script_version("2.1.6")
 script_authors("akacross")
 script_url("https://github.com/akacross/hitinformer")
 
@@ -621,8 +621,12 @@ local function buildTabs()
             INTERFACE_OPTS.uiScale = Settings.uiScale
             INTERFACE_OPTS.overlays[1].cdata = Overlays.Scale
             interfaceM.render(INTERFACE_OPTS)
-            updateUiM.section(release)
         end,
+    }
+    TABS[#TABS + 1] = {
+        id = 'updates',
+        label = (uiM.icon('DOWNLOAD') ~= '' and (uiM.icon('DOWNLOAD') .. '  ') or '') .. 'Updates',
+        draw = function() updateUiM.tab(release) end,
     }
     TABS[#TABS + 1] = settingsM.aboutTab()
 end
@@ -662,6 +666,16 @@ local function resetToDefaults()
     notification.Notification(scriptName, "Settings reset to defaults.", "warn", 6.0)
 end
 
+-- Save / Reset to defaults / Close (akacross.style).
+local settingsFooter = styleM.footer{
+    save = function()
+        saveConfig()
+        notification.Notification(scriptName, "Settings saved.", "success", 5.0)
+    end,
+    reset = resetToDefaults,
+    close = function() Windows.states.Settings[0] = false end,
+}
+
 windows:add('Hit Informer', {
     open = Windows.states.Settings,
     pos = Windows.positions.Settings,
@@ -686,16 +700,7 @@ windows:add('Hit Informer', {
         updateUiM.banner(release)
         styleM.tabBodies('##hiTabs', '##hiBody', TABS, bodySize)
 
-        -- Footer outside every child, so it cannot be scrolled away from.
-        imgui.Separator()
-        if imgui.Button("Save") then
-            saveConfig()
-            notification.Notification(scriptName, "Settings saved.", "success", 5.0)
-        end
-        imgui.SameLine()
-        if imgui.Button("Reset to defaults") then resetToDefaults() end
-        imgui.SameLine()
-        if imgui.Button("Close") then Windows.states.Settings[0] = false end
+        settingsFooter()
     end,
 })
 
