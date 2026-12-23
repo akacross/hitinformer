@@ -76,6 +76,8 @@ end
 -- module outside the game touches no address.
 local boneFn, boneOut
 local function defaultBonePosition(ped, bone)
+    local game = require('akacross.platform').game   -- 64-bit: ReSAMP's own function
+    if game then return game.getBonePosition(ped, bone) end
     local ffi = require('ffi')
     if not boneFn then
         boneFn = ffi.cast('void (__thiscall*)(void*, float*, int, bool)', 0x5E4280)
