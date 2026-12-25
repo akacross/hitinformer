@@ -16,7 +16,7 @@
     Natives are injected through setup(), so the host test needs no game.
 ]]
 
-local M = { _VERSION = '0.2.1' }
+local M = { _VERSION = '0.2.2' }
 
 -- A bullet and a damage RPC for the same player closer together than this
 -- are the same hit. One frame apart in practice; 250 ms covers a hitch.
